@@ -1,0 +1,506 @@
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeftRight, Copy, Mic, MicOff, Trash2, Wand2 } from 'lucide-react';
+import { APP_SETTINGS } from '../../config/app';
+import { Button, Field, IconButton, Money, Segmented, Sheet, invalidClass, useToast } from '../../components/ui';
+import { useFinance } from '../../finance/FinanceProvider';
+import { createTransaction, deleteTransaction, updateTransaction } from '../../data/repository';
+import { dataErrorMessage } from '../../lib/errors';
+import { BASE_CURRENCY, USD, monthKeyOf } from '../../lib/finance';
+import { defaultDateFor, fromInputDate, toInputDate } from '../../lib/format';
+import { cx } from '../../lib/cx';
+import { CATEGORIES, categoryForType, parseTransaction } from '../../lib/parser';
+import {
+  baseHint,
+  buildTransaction,
+  emptyTransactionValues,
+  validateTransaction,
+  valuesFromParsed,
+  valuesFromTransaction,
+  type TransactionField,
+  type TransactionFormValues,
+} from '../../lib/transactionForm';
+import type { Pocket, SavingsDirection, Transaction, TxType } from '../../types';
+import { useSpeech } from '../voice/useSpeech';
+import { CurrencyPicker } from './CurrencyPicker';
+
+const TYPE_OPTIONS: ReadonlyArray<{ value: TxType; label: string }> = [
+  { value: 'expense', label: 'مصروف' },
+  { value: 'income', label: 'دخل' },
+  { value: 'savings', label: 'تحويل' },
+];
+
+const DIRECTION_OPTIONS: ReadonlyArray<{ value: SavingsDirection; label: string }> = [
+  { value: 'deposit', label: 'إلى المدخرات' },
+  { value: 'withdraw', label: 'إلى المحفظة' },
+];
+
+const POCKET_OPTIONS: ReadonlyArray<{ value: Pocket; label: string }> = [
+  { value: 'cash', label: 'من المحفظة' },
+  { value: 'savings', label: 'من المدخرات' },
+];
+
+const EXAMPLE = 'صرفت خمسة وعشرين ليرة على الغداء';
+
+/** معرّف كل حقل في الصفحة، لنقل التركيز إليه عند الخطأ */
+const FIELD_IDS: Record<TransactionField, string> = {
+  type: 'tx-type',
+  amount: 'tx-amount',
+  currency: 'tx-currency',
+  rate: 'tx-rate',
+  toAmount: 'tx-to-amount',
+  toCurrency: 'tx-to-currency',
+  date: 'tx-date',
+};
+
+type FieldErrors = Partial<Record<TransactionField, string>>;
+
+const inputClass = 'field-input';
+
+/** يحذف خطأ حقل بعينه عند تعديله، وتبقى أخطاء الحقول الأخرى */
+function withoutError(errors: FieldErrors, key: string): FieldErrors {
+  if (!(key in errors)) return errors;
+  const next: FieldErrors = { ...errors };
+  delete next[key as TransactionField];
+  return next;
+}
+
+interface TransactionSheetProps {
+  editing: Transaction | null;
+  initialType: TxType | null;
+  onClose: () => void;
+}
+
+/**
+ * نافذة العملية: مصروف أو دخل أو تحويل بين المحفظة والمدخرات في الاتجاهين، مع الدفع من المدخرات.
+ * تُدخل بالصوت أو بالنص أو يدوياً، وتُعدّل عملية موجودة أو تنسخها كعملية جديدة بتاريخ اليوم.
+ */
+export function TransactionSheet({ editing, initialType, onClose }: TransactionSheetProps) {
+  const { uid, month, setMonth, view } = useFinance();
+  const toast = useToast();
+  const fxRate = view.settings.fxRate;
+
+  /** العملية المعدَّلة، أو null عند الإنشاء */
+  const [target, setTarget] = useState<Transaction | null>(editing);
+  const [values, setValues] = useState<TransactionFormValues>(() =>
+    editing
+      ? valuesFromTransaction(editing, fxRate)
+      : emptyTransactionValues(initialType ?? 'expense', fxRate, defaultDateFor(month)),
+  );
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [transcript, setTranscript] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const amountRef = useRef<HTMLInputElement>(null);
+  const isNew = target === null;
+
+  // على الحاسوب يبدأ المؤشر في خانة المبلغ مباشرة، أما على الجوال فلا يفتح لوحة المفاتيح تلقائياً
+  useEffect(() => {
+    if (!editing && window.matchMedia('(min-width: 1024px)').matches) amountRef.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const update = <K extends keyof TransactionFormValues>(key: K, value: TransactionFormValues[K]) => {
+    setValues((prev) => ({ ...prev, [key]: value }));
+    setErrors((prev) => withoutError(prev, key));
+  };
+
+  const applyText = (text: string) => {
+    const parsed = parseTransaction(text);
+    if (parsed.amount === null) {
+      toast('لم أجد مبلغاً في النص، جرّب مثلاً: صرفت عشرة آلاف على البنزين', 'error');
+      return;
+    }
+    setErrors({});
+    setValues((prev) => valuesFromParsed(parsed, fxRate, fromInputDate(prev.date)));
+  };
+
+  const speech = useSpeech({
+    continuous: false,
+    onFinal: (text) => {
+      setTranscript(text);
+      applyText(text);
+    },
+  });
+
+  const changeType = (type: TxType) =>
+    setValues((prev) => ({ ...prev, type, category: categoryForType(type, prev.category) }));
+
+  const swapSavings = () => {
+    setValues((prev) => ({
+      ...prev,
+      amount: prev.toAmount,
+      currency: prev.toCurrency,
+      toAmount: prev.amount,
+      toCurrency: prev.currency,
+    }));
+    setErrors({});
+  };
+
+  const isUsd = values.currency.trim() === USD;
+  const isSavings = values.type === 'savings';
+  const isExpense = values.type === 'expense';
+  const isWithdraw = isSavings && values.direction === 'withdraw';
+  const fromSavings = isExpense && values.pocket === 'savings';
+  const currency = values.currency.trim();
+  /** المتاح في المدخرات بعملة المبلغ، ويُعرض حين يكون المال خارجاً منها */
+  const available = view.holdings[currency] ?? 0;
+  const amountValue = Number(values.amount) || 0;
+  const overAvailable = (isWithdraw || fromSavings) && amountValue > available + 0.005;
+  const baseValue = isUsd ? baseHint(values.amount, values.currency, values.rate) : null;
+  /** سعر البيع الضمني للسحب بالدولار: المستلم بالليرة مقسوماً على المبلغ */
+  const impliedRate =
+    isWithdraw && isUsd && amountValue > 0 && Number(values.toAmount) > 0 ? Number(values.toAmount) / amountValue : null;
+
+  const focusField = (field: TransactionField) => document.getElementById(FIELD_IDS[field])?.focus();
+
+  const save = async () => {
+    const date = values.date ? fromInputDate(values.date) : null;
+    const problems = validateTransaction(values, date);
+    if (problems.length > 0) {
+      setErrors(Object.fromEntries(problems.map((p) => [p.field, p.message])) as FieldErrors);
+      focusField(problems[0].field);
+      toast('أكمل الحقول المعلّمة بالأحمر', 'error');
+      return;
+    }
+
+    const built = buildTransaction(values, date);
+    if (!built.ok) {
+      toast(built.error, 'error');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      if (target) await updateTransaction(uid, target.id, built.value);
+      else await createTransaction(uid, built.value);
+      setMonth(monthKeyOf(built.value.date));
+      toast(target ? 'تم حفظ التعديل ✓' : 'تم الحفظ ✓');
+      onClose();
+    } catch (err) {
+      toast(dataErrorMessage(err), 'error');
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!target) return;
+    setBusy(true);
+    try {
+      await deleteTransaction(uid, target.id);
+      toast('تم حذف العملية');
+      onClose();
+    } catch (err) {
+      toast(dataErrorMessage(err), 'error');
+      setBusy(false);
+      setConfirmDelete(false);
+    }
+  };
+
+  /** نسخ العملية الحالية كعملية جديدة بتاريخ اليوم، دون أن تُعدَّل الأصلية */
+  const copyAsNew = () => {
+    setTarget(null);
+    setConfirmDelete(false);
+    setErrors({});
+    setValues((prev) => ({ ...prev, date: toInputDate(new Date()) }));
+  };
+
+  const voiceStatus = speech.error
+    ? speech.error
+    : speech.listening
+      ? 'أنا أستمع… قل العملية ثم توقف قليلاً'
+      : speech.supported
+        ? 'اضغط الميكروفون وتكلم'
+        : 'المتصفح لا يدعم الصوت، اكتب الجملة';
+
+  return (
+    <Sheet
+      open
+      title={target ? 'تعديل عملية' : 'عملية جديدة'}
+      onClose={onClose}
+      wide
+      footer={
+        target ? (
+          confirmDelete ? (
+            <div className="grid gap-3">
+              <p className="text-center text-sm text-rose-200">حذف هذه العملية نهائياً؟ لا يمكن التراجع عنه.</p>
+              <div className="grid grid-cols-2 gap-3">
+                <Button variant="ghost" onClick={() => setConfirmDelete(false)} disabled={busy}>
+                  تراجع
+                </Button>
+                <Button variant="danger" onClick={remove} disabled={busy}>
+                  نعم، احذف
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-[auto_auto_minmax(0,1fr)] gap-3">
+              <Button variant="danger" onClick={() => setConfirmDelete(true)} disabled={busy} aria-label="حذف العملية" className="px-4">
+                <Trash2 size={16} aria-hidden="true" />
+              </Button>
+              <Button variant="ghost" onClick={copyAsNew} disabled={busy}>
+                <Copy size={16} aria-hidden="true" />
+                نسخ
+              </Button>
+              <Button block onClick={save} disabled={busy}>
+                {busy ? 'جارٍ الحفظ…' : 'حفظ التعديل'}
+              </Button>
+            </div>
+          )
+        ) : (
+          <Button block onClick={save} disabled={busy}>
+            {busy ? 'جارٍ الحفظ…' : 'حفظ العملية'}
+          </Button>
+        )
+      }
+    >
+      <form
+        className="grid gap-5"
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
+        {isNew ? (
+          <section className="grid gap-2.5 rounded-2xl border border-white/10 bg-black/20 p-3.5" aria-label="الإدخال بالصوت أو بالنص">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => (speech.listening ? speech.stop() : speech.start())}
+                disabled={!speech.supported}
+                aria-label={speech.listening ? 'إيقاف التسجيل' : 'ابدأ التسجيل الصوتي'}
+                className={cx(
+                  'grid size-11 shrink-0 place-items-center rounded-full transition',
+                  speech.listening ? 'bg-over text-white ring-4 ring-over/30' : 'bg-brand-300 text-brand-950 disabled:opacity-40',
+                )}
+              >
+                {speech.listening ? <MicOff size={18} /> : <Mic size={18} />}
+              </button>
+              <div className="min-w-0 flex-1">
+                <p className={cx('text-sm font-semibold', speech.error && 'text-rose-300')} aria-live="polite">
+                  {voiceStatus}
+                </p>
+                <p className="truncate text-xs text-subtle" aria-live="polite">
+                  {speech.interim || `مثال: ${EXAMPLE}`}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label htmlFor="tx-transcript" className="sr-only">
+                نص العملية
+              </label>
+              <input
+                id="tx-transcript"
+                type="text"
+                value={transcript}
+                onChange={(event) => setTranscript(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    applyText(transcript);
+                  }
+                }}
+                placeholder="أو اكتب الجملة هنا ثم اضغط Enter"
+                className={cx(inputClass, 'h-10 py-2 text-sm')}
+              />
+              <IconButton label="تعبئة الحقول من النص" onClick={() => applyText(transcript)} disabled={!transcript.trim()}>
+                <Wand2 size={16} />
+              </IconButton>
+            </div>
+          </section>
+        ) : null}
+
+        <Segmented label="نوع العملية" value={values.type} options={TYPE_OPTIONS} onChange={changeType} />
+
+        {isSavings ? (
+          <Segmented
+            label="اتجاه التحويل"
+            value={values.direction}
+            options={DIRECTION_OPTIONS}
+            onChange={(direction) => update('direction', direction)}
+          />
+        ) : null}
+
+        <Field label={isWithdraw ? 'المبلغ الذي تسحبه من المدخرات' : 'المبلغ'} htmlFor="tx-amount" error={errors.amount}>
+          <input
+            id="tx-amount"
+            ref={amountRef}
+            type="number"
+            inputMode="decimal"
+            step="any"
+            min="0"
+            placeholder="0"
+            aria-invalid={Boolean(errors.amount)}
+            value={values.amount}
+            onChange={(event) => update('amount', event.target.value)}
+            className={cx(inputClass, 'num h-14 text-2xl font-bold', invalidClass(errors.amount))}
+          />
+        </Field>
+
+        <CurrencyPicker
+          id="tx-currency"
+          label={isWithdraw ? 'عملة المدخرات' : 'العملة'}
+          value={values.currency}
+          onChange={(next) => update('currency', next)}
+          error={errors.currency}
+        />
+
+        {isExpense ? (
+          <div className="grid gap-2">
+            <Segmented label="مصدر المبلغ" value={values.pocket} options={POCKET_OPTIONS} onChange={(pocket) => update('pocket', pocket)} />
+            {fromSavings ? <AvailableNote currency={currency} available={available} over={overAvailable} /> : null}
+          </div>
+        ) : null}
+
+        {isWithdraw ? <AvailableNote currency={currency} available={available} over={overAvailable} /> : null}
+
+        {isUsd && !isWithdraw ? (
+          <Field
+            label="سعر الصرف (ل.س لكل دولار)"
+            htmlFor="tx-rate"
+            error={errors.rate}
+            hint={
+              baseValue !== null ? (
+                <span>
+                  يساوي <Money value={baseValue} currency={BASE_CURRENCY} className="text-ink-2" />. أدخل السعر الفعلي لهذه العملية.
+                </span>
+              ) : (
+                'أدخل السعر الذي تم به الصرف فعلاً'
+              )
+            }
+          >
+            <input
+              id="tx-rate"
+              type="number"
+              inputMode="decimal"
+              step="any"
+              min="0"
+              aria-invalid={Boolean(errors.rate)}
+              value={values.rate}
+              onChange={(event) => update('rate', event.target.value)}
+              className={cx(inputClass, 'num', invalidClass(errors.rate))}
+            />
+          </Field>
+        ) : null}
+
+        {isWithdraw ? (
+          <Field
+            label="المبلغ الذي تستلمه في المحفظة بالليرة السورية"
+            htmlFor="tx-to-amount"
+            error={errors.toAmount}
+            hint={
+              impliedRate !== null ? (
+                <span>
+                  سعر البيع الضمني{' '}
+                  <span className="num">{impliedRate.toLocaleString('en-US', { maximumFractionDigits: 2 })}</span> ل.س لكل {currency}
+                </span>
+              ) : (
+                'يُضاف هذا المبلغ إلى رصيد المحفظة'
+              )
+            }
+          >
+            <input
+              id="tx-to-amount"
+              type="number"
+              inputMode="decimal"
+              step="any"
+              min="0"
+              placeholder="0"
+              aria-invalid={Boolean(errors.toAmount)}
+              value={values.toAmount}
+              onChange={(event) => update('toAmount', event.target.value)}
+              className={cx(inputClass, 'num', invalidClass(errors.toAmount))}
+            />
+          </Field>
+        ) : null}
+
+        {isSavings && !isWithdraw ? (
+          <section className="grid gap-4 rounded-2xl border border-white/10 bg-black/15 p-4" aria-label="المبلغ المُودَع في المدخرات">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-sm font-semibold text-ink-2">ما يُودَع في المدخرات</p>
+              <IconButton label="تبديل المبلغين" onClick={swapSavings}>
+                <ArrowLeftRight size={16} />
+              </IconButton>
+            </div>
+            <Field label="المبلغ المستلم" htmlFor="tx-to-amount" error={errors.toAmount}>
+              <input
+                id="tx-to-amount"
+                type="number"
+                inputMode="decimal"
+                step="any"
+                min="0"
+                placeholder="0"
+                aria-invalid={Boolean(errors.toAmount)}
+                value={values.toAmount}
+                onChange={(event) => update('toAmount', event.target.value)}
+                className={cx(inputClass, 'num', invalidClass(errors.toAmount))}
+              />
+            </Field>
+            <CurrencyPicker
+              id="tx-to-currency"
+              label="عملة المستلم"
+              value={values.toCurrency}
+              onChange={(next) => update('toCurrency', next)}
+              error={errors.toCurrency}
+            />
+          </section>
+        ) : null}
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="التصنيف" htmlFor="tx-category">
+            <select
+              id="tx-category"
+              value={values.category}
+              onChange={(event) => update('category', event.target.value)}
+              className={inputClass}
+            >
+              {CATEGORIES[values.type].map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="التاريخ" htmlFor="tx-date" error={errors.date}>
+            <input
+              id="tx-date"
+              type="date"
+              aria-invalid={Boolean(errors.date)}
+              value={values.date}
+              onChange={(event) => update('date', event.target.value)}
+              className={cx(inputClass, invalidClass(errors.date))}
+            />
+          </Field>
+        </div>
+
+        <Field label="الغرض / ملاحظة" htmlFor="tx-note">
+          <input
+            id="tx-note"
+            type="text"
+            placeholder="مثال: غداء مع العائلة"
+            value={values.note}
+            onChange={(event) => update('note', event.target.value)}
+            className={inputClass}
+          />
+        </Field>
+      </form>
+      <datalist id="currency-options">
+        {APP_SETTINGS.currencies.map((c) => (
+          <option key={c} value={c} />
+        ))}
+      </datalist>
+    </Sheet>
+  );
+}
+
+/** تنبيه المتاح في المدخرات: لا يمنع الحفظ، لكنه يظهر حين يتجاوز المبلغ المتاح */
+function AvailableNote({ currency, available, over }: { currency: string; available: number; over: boolean }) {
+  if (!currency) return null;
+  return (
+    <p className={over ? 'text-xs font-medium text-rose-300' : 'text-xs text-subtle'} aria-live="polite">
+      المتاح في المدخرات: <Money value={available} currency={currency} className="text-ink-2" />
+      {over ? ' · المبلغ أكبر من المتاح' : ''}
+    </p>
+  );
+}

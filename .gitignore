@@ -1,0 +1,19 @@
+# الاعتماديات ومخرجات البناء
+node_modules/
+dist/
+
+# ملفات محلية للبيئة والأدوات
+.env
+.env.*
+*.local
+*.log
+npm-debug.log*
+.claude/settings.local.json
+.firebase/
+firebase-debug.log
+
+# نظام التشغيل والمحرر
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

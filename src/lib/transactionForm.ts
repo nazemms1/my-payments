@@ -1,0 +1,191 @@
+// قواعد نموذج العملية: تُستخدم في نافذة العملية وفي مسودات التسجيل الصوتي
+import { BASE_CURRENCY, USD, toBase } from './finance';
+import { CATEGORIES, categoryForType, type ParsedTransaction } from './parser';
+import { toInputDate } from './format';
+import type { Pocket, SavingsDirection, Transaction, TxType } from '../types';
+
+/** حقول النموذج كما يكتبها المستخدم (نصوص) */
+export interface TransactionFormValues {
+  type: TxType;
+  amount: string;
+  currency: string;
+  rate: string;
+  toAmount: string;
+  toCurrency: string;
+  category: string;
+  note: string;
+  /** تاريخ بصيغة YYYY-MM-DD */
+  date: string;
+  /** للمصروف: هل يُدفع من المحفظة أو من المدخرات */
+  pocket: Pocket;
+  /** للتحويل: إيداع في المدخرات، أو سحب منها إلى المحفظة */
+  direction: SavingsDirection;
+}
+
+/** عملية جاهزة للحفظ */
+export interface TransactionInput {
+  type: TxType;
+  amount: number;
+  currency: string;
+  rate: number | null;
+  toAmount: number | null;
+  toCurrency: string | null;
+  category: string;
+  note: string;
+  date: Date;
+  pocket: Pocket;
+  direction: SavingsDirection;
+}
+
+export type BuildResult = { ok: true; value: TransactionInput } | { ok: false; error: string };
+
+/** الحقول التي يمكن أن تحمل خطأً، ليُعرض الخطأ بجوارها */
+export type TransactionField = 'type' | 'amount' | 'currency' | 'rate' | 'toAmount' | 'toCurrency' | 'date';
+
+export interface FieldError {
+  field: TransactionField;
+  message: string;
+}
+
+const TYPES: readonly TxType[] = ['income', 'expense', 'savings'];
+
+const num = (raw: string): number => (raw.trim() === '' ? NaN : Number(raw));
+
+/** السحب من المدخرات: المبلغ يخرج بالعملة المحفوظة، والمستلم يدخل المحفظة بالليرة */
+const isWithdrawValues = (values: TransactionFormValues): boolean =>
+  values.type === 'savings' && values.direction === 'withdraw';
+
+/** كل الأخطاء في النموذج دفعة واحدة، بترتيب الحقول، ليظهر كل خطأ بجوار حقله */
+export function validateTransaction(values: TransactionFormValues, date: Date | null): FieldError[] {
+  const errors: FieldError[] = [];
+  if (!TYPES.includes(values.type)) errors.push({ field: 'type', message: 'اختر نوع العملية' });
+
+  const amount = num(values.amount);
+  if (!(amount > 0)) errors.push({ field: 'amount', message: 'أدخل مبلغاً أكبر من صفر' });
+
+  const currency = values.currency.trim();
+  if (!currency) errors.push({ field: 'currency', message: 'أدخل العملة' });
+
+  const withdraw = isWithdrawValues(values);
+  // سعر الصرف لا يُطلب من السحب: يُحسب من المبلغ المستلم بالليرة
+  if (currency === USD && !withdraw && !(num(values.rate) > 0)) errors.push({ field: 'rate', message: 'أدخل سعر الصرف' });
+
+  if (withdraw) {
+    if (!(num(values.toAmount) > 0)) errors.push({ field: 'toAmount', message: 'أدخل المبلغ الذي استلمته بالليرة' });
+  } else {
+    const isSavings = values.type === 'savings';
+    const toAmountRaw = values.toAmount.trim();
+    const toAmount = isSavings && toAmountRaw !== '' ? Number(toAmountRaw) : null;
+    const toCurrency = isSavings ? values.toCurrency.trim() || null : null;
+    if (toAmount !== null && !(toAmount >= 0)) errors.push({ field: 'toAmount', message: 'المبلغ المستلم غير صحيح' });
+    if (toAmount && !toCurrency) errors.push({ field: 'toCurrency', message: 'أدخل عملة المبلغ المستلم' });
+  }
+
+  if (!date || Number.isNaN(date.getTime())) errors.push({ field: 'date', message: 'اختر التاريخ' });
+
+  return errors;
+}
+
+/** يتحقق من النموذج ويعيد العملية الجاهزة، أو رسالة الخطأ الأولى */
+export function buildTransaction(values: TransactionFormValues, date: Date | null): BuildResult {
+  const [first] = validateTransaction(values, date);
+  if (first) return { ok: false, error: first.message };
+
+  const amount = num(values.amount);
+  const currency = values.currency.trim();
+  const isSavings = values.type === 'savings';
+  const withdraw = isWithdrawValues(values);
+
+  let toAmount: number | null = null;
+  let toCurrency: string | null = null;
+  if (withdraw) {
+    toAmount = num(values.toAmount);
+    toCurrency = BASE_CURRENCY;
+  } else if (isSavings) {
+    const raw = values.toAmount.trim();
+    toAmount = raw !== '' ? Number(raw) : null;
+    toCurrency = values.toCurrency.trim() || null;
+  }
+
+  // بالدولار: سعر الإيداع يُدخله المستخدم، وسعر السحب هو المستلم مقسوماً على المبلغ
+  let rate: number | null = null;
+  if (currency === USD) rate = withdraw ? (toAmount as number) / amount : num(values.rate);
+
+  return {
+    ok: true,
+    value: {
+      type: values.type,
+      amount,
+      currency,
+      rate,
+      toAmount,
+      toCurrency,
+      category: categoryForType(values.type, values.category),
+      note: values.note.trim(),
+      date: date as Date,
+      pocket: values.type === 'expense' ? values.pocket : 'cash',
+      direction: isSavings ? values.direction : 'deposit',
+    },
+  };
+}
+
+/** قيمة المبلغ بالليرة السورية بسعر النموذج، وتُعرض كتلميح للمستخدم */
+export function baseHint(amount: string, currency: string, rate: string): number | null {
+  const a = Number(amount);
+  if (!(a > 0)) return null;
+  return toBase(a, currency.trim(), Number(rate) || null);
+}
+
+/** نموذج فارغ لعملة جديدة من نوع محدد */
+export function emptyTransactionValues(type: TxType, fxRate: number, date: Date): TransactionFormValues {
+  return {
+    type,
+    amount: '',
+    currency: BASE_CURRENCY,
+    rate: String(fxRate),
+    toAmount: '',
+    toCurrency: '',
+    category: CATEGORIES[type][0],
+    note: '',
+    date: toInputDate(date),
+    pocket: 'cash',
+    direction: 'deposit',
+  };
+}
+
+/** نموذج لتعديل عملية موجودة */
+export function valuesFromTransaction(tx: Transaction, fxRate: number): TransactionFormValues {
+  const withdraw = tx.type === 'savings' && tx.direction === 'withdraw';
+  return {
+    type: tx.type,
+    // في السحب يُعرض المبلغ بعملة المدخرات، والمستلم بالليرة
+    amount: String(tx.amount),
+    currency: tx.currency,
+    rate: tx.rate ? String(tx.rate) : String(fxRate),
+    toAmount: tx.toAmount === null ? '' : String(tx.toAmount),
+    toCurrency: withdraw ? BASE_CURRENCY : (tx.toCurrency ?? ''),
+    category: tx.category,
+    note: tx.note,
+    date: toInputDate(tx.date),
+    pocket: tx.pocket,
+    direction: tx.direction,
+  };
+}
+
+/** نموذج من جملة منطوقة أو مكتوبة بعد تحليلها */
+export function valuesFromParsed(parsed: ParsedTransaction, fxRate: number, date: Date): TransactionFormValues {
+  const currency = parsed.currency ?? BASE_CURRENCY;
+  return {
+    type: parsed.type,
+    amount: parsed.amount === null ? '' : String(parsed.amount),
+    currency,
+    rate: currency === USD ? String(fxRate) : '',
+    toAmount: parsed.toAmount === null ? '' : String(parsed.toAmount),
+    toCurrency: parsed.toCurrency ?? '',
+    category: parsed.category,
+    note: parsed.note,
+    date: toInputDate(date),
+    pocket: 'cash',
+    direction: 'deposit',
+  };
+}

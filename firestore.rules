@@ -1,0 +1,92 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    // التحقق من بيانات العملية
+    function validTransaction(data) {
+      return data.keys().hasOnly([
+          'type', 'amount', 'currency', 'rate', 'toAmount', 'toCurrency', 'category',
+          'note', 'date', 'createdAt', 'isDebt', 'debtId', 'debtRole', 'isSalary', 'salaryUsd'
+        ])
+        && data.type in ['income', 'expense', 'savings']
+        && data.amount is number
+        && data.amount > 0
+        && data.currency is string
+        && data.currency.size() > 0
+        && data.currency.size() <= 30
+        && data.note is string
+        && data.note.size() <= 500
+        && data.date is timestamp
+        && (data.get('toAmount', null) == null || data.get('toAmount', null) is number)
+        && data.get('isDebt', false) is bool
+        && (data.get('rate', null) == null || data.get('rate', null) is number)
+        && data.get('isSalary', false) is bool
+        && (data.get('salaryUsd', null) == null || data.get('salaryUsd', null) is number)
+        && data.get('debtRole', 'open') in ['open', 'pay']
+        && data.get('debtId', '') is string
+        && data.get('debtId', '').size() <= 100;
+    }
+
+    // التحقق من بيانات الدين
+    function validDebt(data) {
+      return data.keys().hasOnly(['direction', 'person', 'amount', 'currency', 'rate', 'dueDate', 'note', 'createdAt'])
+        && data.direction in ['lent', 'borrowed']
+        && (data.get('rate', null) == null || data.get('rate', null) is number)
+        && data.person is string
+        && data.person.size() > 0
+        && data.person.size() <= 100
+        && data.amount is number
+        && data.amount > 0
+        && data.currency is string
+        && data.currency.size() > 0
+        && data.currency.size() <= 30
+        && (data.get('dueDate', null) == null || data.get('dueDate', null) is timestamp)
+        && data.get('note', '') is string
+        && data.get('note', '').size() <= 500;
+    }
+
+    // كل مستخدم يقرأ ويعدّل بياناته فقط
+    match /users/{userId}/transactions/{txId} {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId) && validTransaction(request.resource.data);
+    }
+
+    match /users/{userId}/debts/{debtId} {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId) && validDebt(request.resource.data);
+    }
+
+    // إعدادات الخطة: الراتب وسعر الصرف التقديري والاحتياطي ونسب البنود
+    match /users/{userId}/settings/plan {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && request.resource.data.keys().hasOnly(['salaryUsd', 'fxRate', 'fxDate', 'reserve', 'pct'])
+        && request.resource.data.salaryUsd is number
+        && request.resource.data.fxRate is number
+        && request.resource.data.fxRate >= 0
+        && request.resource.data.fxDate is string
+        && request.resource.data.reserve is number
+        && request.resource.data.pct is map;
+    }
+
+    // الحدود القديمة لكل عملة (تُقرأ للتوافق فقط)
+    match /users/{userId}/settings/limits {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && request.resource.data.keys().hasOnly(['limits'])
+        && request.resource.data.limits is map;
+    }
+
+    // القاعدة الموجودة مسبقاً في المشروع (تُركت كما هي عند الدمج).
+    // هي قاعدة اختبار منتهية في 15 أغسطس 2023، لذلك لا تسمح بأي وصول للمسارات الأخرى.
+    // يمكن استبدالها بـ: allow read, write: if false;
+    match /{document=**} {
+      allow read, write: if request.time < timestamp.date(2023, 8, 15);
+    }
+  }
+}

@@ -1,0 +1,193 @@
+import { useMemo, useState } from 'react';
+import { Plus, Search, X } from 'lucide-react';
+import { MonthBar } from '../../components/layout/MonthBar';
+import { Button, Card, IconButton, Money } from '../../components/ui';
+import { useFinance } from '../../finance/FinanceProvider';
+import { monthKeyOf } from '../../lib/finance';
+import { dayLabel, toInputDate } from '../../lib/format';
+import { normalizeArabic } from '../../lib/parser';
+import type { Transaction } from '../../types';
+import { useSheets } from '../sheets/SheetsProvider';
+import { useOpenEntry } from '../sheets/useOpenEntry';
+import { TransactionRow } from './TransactionRow';
+
+type FilterKey = 'all' | 'expense' | 'income' | 'savings' | 'debt';
+
+const FILTERS: ReadonlyArray<{ key: FilterKey; label: string }> = [
+  { key: 'all', label: 'الكل' },
+  { key: 'expense', label: 'مصروف' },
+  { key: 'income', label: 'دخل' },
+  { key: 'savings', label: 'ادخار' },
+  { key: 'debt', label: 'ديون' },
+];
+
+/** الديون تُعرض في تبويب الديون فقط، ولا تُحسب ضمن الدخل أو المصروف */
+function matchesFilter(tx: Transaction, filter: FilterKey): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'debt') return tx.isDebt;
+  return tx.type === filter && !tx.isDebt;
+}
+
+function searchText(tx: Transaction): string {
+  return normalizeArabic(
+    [tx.note, tx.category, tx.currency, tx.toCurrency ?? '', String(tx.amount), tx.isSalary ? 'راتب' : ''].join(' '),
+  ).toLowerCase();
+}
+
+interface DayGroup {
+  key: string;
+  label: string;
+  items: Transaction[];
+}
+
+/**
+ * قائمة عمليات الشهر المعروض. على الحاسوب: ملخص الشهر والبحث والتصفية في عمود ثابت،
+ * والعمليات في العمود الأوسع. على الجوال: تتكدس بالترتيب نفسه.
+ */
+export function TransactionsPage() {
+  const { transactions, month, view } = useFinance();
+  const openEntry = useOpenEntry();
+  const { openTransaction } = useSheets();
+  const [filter, setFilter] = useState<FilterKey>('all');
+  const [query, setQuery] = useState('');
+
+  /** عدد عمليات الشهر في كل تبويب، ليظهر على الشريحة */
+  const counts = useMemo(() => {
+    const result: Record<FilterKey, number> = { all: 0, expense: 0, income: 0, savings: 0, debt: 0 };
+    for (const tx of transactions) {
+      if (monthKeyOf(tx.date) !== month) continue;
+      for (const item of FILTERS) if (matchesFilter(tx, item.key)) result[item.key] += 1;
+    }
+    return result;
+  }, [transactions, month]);
+
+  const groups = useMemo<DayGroup[]>(() => {
+    const needle = normalizeArabic(query.trim()).toLowerCase();
+    const map = new Map<string, DayGroup>();
+    for (const tx of transactions) {
+      if (monthKeyOf(tx.date) !== month) continue;
+      if (!matchesFilter(tx, filter)) continue;
+      if (needle && !searchText(tx).includes(needle)) continue;
+
+      const key = toInputDate(tx.date);
+      let group = map.get(key);
+      if (!group) {
+        group = { key, label: dayLabel(tx.date, view.today), items: [] };
+        map.set(key, group);
+      }
+      group.items.push(tx);
+    }
+    return [...map.values()];
+  }, [transactions, month, filter, query, view.today]);
+
+  const count = groups.reduce((sum, g) => sum + g.items.length, 0);
+  const filtering = Boolean(query.trim()) || filter !== 'all';
+  const { income, expense, saved } = view.stats;
+
+  return (
+    <div className="grid gap-5">
+      <MonthBar />
+
+      <div className="grid gap-5 lg:grid-cols-12 lg:items-start">
+        <aside className="grid gap-4 lg:sticky lg:top-6 lg:col-span-4">
+          <section aria-label="ملخص الشهر بالليرة السورية" className="grid gap-2">
+            <p className="text-xs font-medium text-subtle">ملخص الشهر بالليرة السورية</p>
+            <div className="grid grid-cols-3 gap-2">
+              <SummaryTile label="الدخل" value={income} tone="text-income" />
+              <SummaryTile label="المصاريف" value={expense} tone="text-expense" />
+              <SummaryTile label="المدخرات" value={saved} tone="text-savings" />
+            </div>
+          </section>
+
+          <div className="grid gap-3">
+            <label className="relative block">
+              <span className="sr-only">بحث في العمليات</span>
+              <Search size={16} className="pointer-events-none absolute inset-y-0 start-4 my-auto text-subtle" aria-hidden="true" />
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="ابحث بالغرض أو التصنيف أو العملة…"
+                className="field-input ps-11 pe-11"
+              />
+              {query ? (
+                <IconButton
+                  label="مسح البحث"
+                  onClick={() => setQuery('')}
+                  className="absolute inset-y-0 end-2 my-auto size-8"
+                >
+                  <X size={14} />
+                </IconButton>
+              ) : null}
+            </label>
+
+            {/* على الجوال تمرّر الشرائح أفقياً بدل أن تلتف على أكثر من سطر */}
+            <div role="group" aria-label="تصفية العمليات" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+              {FILTERS.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  className="chip shrink-0"
+                  aria-pressed={filter === item.key}
+                  onClick={() => setFilter(item.key)}
+                >
+                  {item.label}
+                  <span className="num ms-1.5 text-xs opacity-70">{counts[item.key]}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </aside>
+
+        <div className="grid min-w-0 gap-4 lg:col-span-8">
+          <p className="text-xs text-subtle" aria-live="polite">
+            {count} {count === 1 ? 'عملية' : 'عمليات'} {filtering ? 'مطابقة' : 'في الشهر المعروض'}
+          </p>
+
+          {groups.length === 0 ? (
+            <Card>
+              {filtering ? (
+                <p className="py-10 text-center text-sm text-subtle">لا توجد نتائج مطابقة.</p>
+              ) : (
+                <div className="grid justify-items-center gap-3 py-10 text-center">
+                  <p className="text-sm text-subtle">لا توجد عمليات في هذا الشهر بعد.</p>
+                  <Button onClick={() => openTransaction()}>
+                    <Plus size={16} aria-hidden="true" />
+                    أضف أول عملية
+                  </Button>
+                </div>
+              )}
+            </Card>
+          ) : (
+            groups.map((group) => (
+              <section key={group.key} aria-label={group.label} className="grid gap-2">
+                <div className="flex items-baseline justify-between px-1">
+                  <h2 className="text-sm font-semibold text-ink-2">{group.label}</h2>
+                  <span className="text-xs text-subtle">
+                    {group.items.length} {group.items.length === 1 ? 'عملية' : 'عمليات'}
+                  </span>
+                </div>
+                <div className="glass p-2">
+                  {group.items.map((tx) => (
+                    <TransactionRow key={tx.id} tx={tx} onClick={() => openEntry(tx)} />
+                  ))}
+                </div>
+              </section>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SummaryTile({ label, value, tone }: { label: string; value: number; tone: string }) {
+  return (
+    <div className="glass p-3">
+      <p className="text-[0.7rem] font-medium text-subtle sm:text-xs">{label}</p>
+      <p className={`mt-1 truncate text-sm font-bold sm:text-base ${tone}`}>
+        <Money value={value} />
+      </p>
+    </div>
+  );
+}

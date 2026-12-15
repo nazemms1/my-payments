@@ -1,0 +1,80 @@
+import { Button, Card, CardHead, Money, ProgressBar } from '../../components/ui';
+import { toneForState } from '../../components/ui/tones';
+import { BASE_CURRENCY, formatMoney } from '../../lib/finance';
+import { shortDate } from '../../lib/format';
+import type { FinanceView } from '../../lib/view';
+import { useSheets } from '../sheets/SheetsProvider';
+
+/** الراتب الشهري: قيمته بالليرة، وكيف تم قبضه، وتوزيعه على الاحتياجات والرغبات والادخار */
+export function SalaryCard({ view }: { view: FinanceView }) {
+  const sheets = useSheets();
+  const { recordedSalary: recorded, salary, budgetPlan: plan, usage, settings } = view;
+
+  const hint = recorded
+    ? 'مسجّل بالسعر الذي قُبض به فعلاً'
+    : salary.source === 'expected'
+      ? 'متوقع بسعر الإعدادات التقديري'
+      : 'لم يُسجَّل بعد لهذا الشهر';
+
+  return (
+    <Card>
+      <CardHead
+        title="الراتب الشهري"
+        hint={hint}
+        action={
+          <Button variant={recorded ? 'ghost' : 'primary'} size="sm" onClick={() => sheets.openSalary(recorded)}>
+            {recorded ? 'تعديل' : 'تسجيل الراتب'}
+          </Button>
+        }
+      />
+
+      {salary.amount > 0 ? (
+        <>
+          <p className="text-3xl font-bold tracking-tight">
+            <Money value={salary.amount} currency={BASE_CURRENCY} />
+          </p>
+          <p className="mt-1 text-sm text-subtle">
+            {recorded
+              ? `${formatMoney(recorded.salaryUsd ?? 0)} دولار بسعر ${formatMoney(recorded.rate ?? 0)} ل.س · ${shortDate(recorded.date)}`
+              : `${formatMoney(settings.salaryUsd)} دولار × ${formatMoney(settings.fxRate)} ل.س (تقديري)`}
+          </p>
+
+          <ul className="mt-5 grid gap-4">
+            {plan.groups.map((group) => {
+              const spent = usage.groups.find((g) => g.key === group.key);
+              return (
+                <li key={group.key} className="grid gap-2">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="font-semibold">
+                      {group.label} <span className="text-xs font-medium text-subtle">{group.pct}%</span>
+                    </span>
+                    <Money value={group.amount} currency={BASE_CURRENCY} className="text-sm text-ink-2" />
+                  </div>
+                  <ProgressBar
+                    value={spent?.usedPct ?? 0}
+                    tone={toneForState(spent?.state ?? 'none')}
+                    label={`نسبة صرف ${group.label}`}
+                  />
+                  <p className="text-xs text-subtle">
+                    صُرف <Money value={spent?.spent ?? 0} className="text-ink-2" /> · المتبقي{' '}
+                    <Money value={spent?.remaining ?? group.amount} className="text-ink-2" />
+                  </p>
+                </li>
+              );
+            })}
+          </ul>
+
+          {plan.unallocatedPct !== 0 ? (
+            <p className="mt-4 rounded-xl bg-savings/10 px-3 py-2 text-xs text-savings ring-1 ring-savings/25">
+              مجموع نسب الخطة {plan.totalPct}% وليس 100%. عدّلها من الإعدادات.
+            </p>
+          ) : null}
+        </>
+      ) : (
+        <p className="text-sm text-subtle">
+          أدخل الراتب بالدولار وسعر القبض الفعلي، وسيُقسَّم تلقائياً حسب الاحتياجات والرغبات والادخار.
+        </p>
+      )}
+    </Card>
+  );
+}

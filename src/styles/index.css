@@ -1,0 +1,234 @@
+@import "tailwindcss";
+
+/* ============================================================
+   مصاريفي — تصميم أخضر غامق بتأثير الزجاج، RTL، للجوال والحاسوب
+   ============================================================ */
+
+@theme {
+  --font-sans: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif;
+
+  --color-brand-50: #ecfdf5;
+  --color-brand-100: #d1fae5;
+  --color-brand-200: #a7f3d0;
+  --color-brand-300: #6ee7b7;
+  --color-brand-400: #34d399;
+  --color-brand-500: #10b981;
+  --color-brand-600: #059669;
+  --color-brand-700: #047857;
+  --color-brand-800: #065f46;
+  --color-brand-900: #064e3b;
+  --color-brand-950: #03271e;
+
+  --color-ink: #ecfdf5;
+  --color-ink-2: #c3e6da;
+  --color-muted: #92bcac;
+  --color-subtle: #6a9a8a;
+
+  --color-income: #34d399;
+  --color-expense: #fb7185;
+  --color-savings: #fbbf24;
+  --color-lent: #38bdf8;
+  --color-borrowed: #fb923c;
+  --color-over: #f43f5e;
+
+  --radius-card: 1.5rem;
+  --radius-field: 0.9rem;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    font-family: var(--font-sans);
+    font-size: 0.95rem;
+    line-height: 1.7;
+    color: var(--color-ink);
+    background:
+      radial-gradient(900px 560px at 0% -10%, rgba(16, 185, 129, 0.24), transparent 60%),
+      radial-gradient(760px 520px at 105% 12%, rgba(5, 150, 105, 0.18), transparent 62%),
+      radial-gradient(700px 500px at 50% 115%, rgba(52, 211, 153, 0.12), transparent 60%),
+      linear-gradient(180deg, #03271e 0%, #021711 100%);
+    background-attachment: fixed;
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior-y: none;
+  }
+
+  h1, h2, h3, p {
+    margin: 0;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+
+  button {
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-brand-400);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* الأسطح الزجاجية */
+  .glass {
+    background: linear-gradient(150deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.04) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    border-radius: var(--radius-card);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 12px 24px -18px rgba(0, 0, 0, 0.6);
+    backdrop-filter: blur(14px);
+  }
+
+  .glass-hero {
+    position: relative;
+    overflow: hidden;
+    color: #fff;
+    border-radius: var(--radius-card);
+    border: 1px solid rgba(167, 243, 208, 0.22);
+    background:
+      radial-gradient(circle at 100% 0%, rgba(255, 255, 255, 0.2), transparent 42%),
+      radial-gradient(circle at 0% 100%, rgba(110, 231, 183, 0.2), transparent 48%),
+      linear-gradient(150deg, #0a5c45 0%, #065f46 45%, #03382b 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 12px 24px -18px rgba(0, 0, 0, 0.7);
+  }
+
+  /* الحقول */
+  .field-input {
+    width: 100%;
+    min-height: 2.75rem;
+    padding: 0.55rem 0.9rem;
+    border-radius: var(--radius-field);
+    border: 1px solid rgba(167, 243, 208, 0.16);
+    background: rgba(2, 24, 18, 0.6);
+    color: var(--color-ink);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  .field-input::placeholder {
+    color: var(--color-subtle);
+  }
+
+  .field-input:focus {
+    outline: none;
+    border-color: var(--color-brand-400);
+    box-shadow: 0 0 0 4px rgba(52, 211, 153, 0.22);
+  }
+
+  /* الأزرار */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0.55rem 1.1rem;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    font-weight: 600;
+    transition: transform 0.12s ease, background-color 0.15s ease, opacity 0.15s ease;
+  }
+
+  .btn:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  .btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .btn-primary {
+    color: var(--color-brand-950);
+    background: linear-gradient(180deg, var(--color-brand-300), var(--color-brand-400));
+    box-shadow: 0 8px 20px -10px rgba(52, 211, 153, 0.7);
+  }
+
+  .btn-ghost {
+    color: var(--color-ink);
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(167, 243, 208, 0.2);
+  }
+
+  .btn-danger {
+    color: #fff;
+    background: linear-gradient(180deg, #fb7185, #e11d48);
+  }
+
+  .btn-sm {
+    min-height: 2.25rem;
+    padding: 0.35rem 0.9rem;
+    font-size: 0.85rem;
+  }
+
+  .icon-btn {
+    display: inline-grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 999px;
+    color: var(--color-ink-2);
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(167, 243, 208, 0.14);
+    transition: background-color 0.15s ease;
+  }
+
+  .icon-btn:hover {
+    background: rgba(255, 255, 255, 0.12);
+  }
+
+  /* الشرائح والتبويبات */
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.35rem 0.85rem;
+    border-radius: 999px;
+    font-size: 0.85rem;
+    color: var(--color-ink-2);
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(167, 243, 208, 0.14);
+  }
+
+  .chip[aria-pressed="true"] {
+    color: var(--color-brand-950);
+    background: var(--color-brand-300);
+    border-color: transparent;
+    font-weight: 600;
+  }
+
+  /* الحركة: انزلاق سلس للنوافذ */
+  @keyframes sheet-up {
+    from { transform: translateY(24px); opacity: 0; }
+    to { transform: translateY(0); opacity: 1; }
+  }
+
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  .anim-sheet {
+    animation: sheet-up 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .anim-fade {
+    animation: fade-in 0.18s ease-out;
+  }
+}
