@@ -7,6 +7,7 @@ import { savePlanSettings } from '../../data/repository';
 import { useFinance } from '../../finance/FinanceProvider';
 import { dataErrorMessage } from '../../lib/errors';
 import { BASE_CURRENCY, DEFAULT_PCT, PLAN_GROUPS } from '../../lib/finance';
+import { InstallCard } from '../install/InstallCard';
 
 type PctMap = Record<string, string>;
 
@@ -96,6 +97,8 @@ export function SettingsPage() {
           </Button>
         </div>
       </Card>
+
+      <InstallCard />
 
       <Card>
         <CardHead
