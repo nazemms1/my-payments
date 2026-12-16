@@ -31,7 +31,7 @@ export function TransactionRow({ tx, onClick }: { tx: Transaction; onClick: () =
     tx.item,
     tx.isDebt ? 'دين' : isTransfer ? null : tx.category,
     tx.type === 'exchange' ? 'صرف عملة' : null,
-    tx.type === 'adjustment' ? (tx.direction === 'withdraw' ? 'نقص في الرصيد' : 'زيادة في الرصيد') : null,
+    tx.type === 'adjustment' ? `${tx.pocket === 'savings' ? 'المدخرات: ' : ''}${tx.direction === 'withdraw' ? 'نقص في الرصيد' : 'زيادة في الرصيد'}` : null,
     savingsKind,
     tx.type === 'expense' && tx.pocket === 'savings' ? 'من المدخرات' : null,
     received,

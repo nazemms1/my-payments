@@ -54,6 +54,18 @@ test('الدفع من المدخرات يُحفظ مع المصروف فقط، �
   if (income.ok) assert.equal(income.value.pocket, 'cash');
 });
 
+test('تسوية المدخرات تحفظ مصدرها عند التعديل ولا تنتقل إلى المحفظة', () => {
+  const savingsFix = buildTransaction(
+    values({ type: 'adjustment', amount: '200', currency: USD, rate: '', pocket: 'savings', direction: 'deposit' }),
+    DATE,
+  );
+  assert.equal(savingsFix.ok, true);
+  if (savingsFix.ok) {
+    assert.equal(savingsFix.value.type, 'adjustment');
+    assert.equal(savingsFix.value.pocket, 'savings');
+  }
+});
+
 test('مبلغ صفر أو فارغ يُرفض برسالة واضحة', () => {
   const zero = buildTransaction(values({ amount: '0' }), DATE);
   assert.deepEqual(zero, { ok: false, error: 'أدخل مبلغاً أكبر من صفر' });

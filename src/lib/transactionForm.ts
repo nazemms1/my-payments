@@ -149,7 +149,8 @@ export function buildTransaction(values: TransactionFormValues, date: Date | nul
       category: categoryForType(values.type, values.category),
       note: values.note.trim(),
       date: date as Date,
-      pocket: values.type === 'expense' ? values.pocket : 'cash',
+      // التسوية تحفظ مصدرها: تسوية المدخرات لا تنتقل إلى المحفظة عند التعديل
+      pocket: values.type === 'expense' || values.type === 'adjustment' ? values.pocket : 'cash',
       direction: isSavings || adjustment ? values.direction : 'deposit',
       item: values.type === 'expense' ? cleanItemName(values.item) || null : null,
     },

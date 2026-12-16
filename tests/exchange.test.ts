@@ -154,6 +154,36 @@ test('تغيير مصدر سداد الدين ينقل أثره بين المح�
   assert.equal(holdingsOf(fromSavings)[BASE_CURRENCY], 29_500);
 });
 
+test('تسوية المدخرات تغيّر المدخرات بعملتها ولا تمسّ المحفظة', () => {
+  const savingsFix: Entry = { type: 'adjustment', amount: 200, currency: USD, direction: 'deposit', pocket: 'savings', date: d(2026, 12, 3) };
+  assert.equal(walletBalance([savingsFix], USD), 0);
+  assert.deepEqual(holdingsOf([savingsFix]), { [USD]: 200 });
+  assert.deepEqual(
+    walletStatement([savingsFix], USD).map((m) => [m.cash, m.savings]),
+    [[0, 200]],
+  );
+});
+
+test('ضبط المحفظة والمدخرات معاً يصحّح الخطأ: 350 في اليد و200 في المدخرات', () => {
+  // المسجَّل: دخل 350، ثم أُودع 200 في المدخرات من المحفظة فنقصت المحفظة إلى 150
+  const income: Entry = { type: 'income', amount: 350, currency: USD, date: d(2026, 12, 1) };
+  const saved: Entry = { type: 'savings', amount: 200, currency: USD, direction: 'deposit', date: d(2026, 12, 2) };
+  const recorded = [income, saved];
+  const recordedCash = walletBalance(recorded, USD);
+  const recordedSavings = holdingsOf(recorded)[USD] ?? 0;
+  assert.equal(recordedCash, 150);
+  assert.equal(recordedSavings, 200);
+
+  // الفعلي: 350 في المحفظة و200 في المدخرات، فتُسجَّل تسوية للمحفظة فقط
+  assert.deepEqual(adjustmentFor(recordedCash, 350), { amount: 200, direction: 'deposit' });
+  assert.equal(adjustmentFor(recordedSavings, 200), null);
+
+  const cashFix: Entry = { type: 'adjustment', amount: 200, currency: USD, direction: 'deposit', pocket: 'cash', date: d(2026, 12, 3) };
+  const fixed = [...recorded, cashFix];
+  assert.equal(walletBalance(fixed, USD), 350);
+  assert.equal(holdingsOf(fixed)[USD], 200);
+});
+
 test('سعر الصرف الضمني يُحسب من المبلغين بين الليرة والدولار فقط', () => {
   assert.equal(exchangeRate(61_200, BASE_CURRENCY, 400, USD), 153);
   assert.equal(exchangeRate(100, USD, 15_900, BASE_CURRENCY), 159);

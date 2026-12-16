@@ -319,7 +319,12 @@ export function MoneyPage() {
       </Card>
 
       {adjusting ? (
-        <AdjustBalanceSheet currency={adjusting.currency} recorded={adjusting.cash} onClose={() => setAdjusting(null)} />
+        <AdjustBalanceSheet
+          currency={adjusting.currency}
+          recordedCash={adjusting.cash}
+          recordedSavings={adjusting.savings}
+          onClose={() => setAdjusting(null)}
+        />
       ) : null}
     </div>
   );

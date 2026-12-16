@@ -235,7 +235,8 @@ export function cashDelta(t: Entry, currency: string): number {
     return (t.currency === currency ? -amount : 0) + (t.toCurrency === currency ? received : 0);
   }
   if (t.type === 'adjustment') {
-    if (t.currency !== currency) return 0;
+    // تسوية المدخرات تمسّ المدخرات فقط، لا المحفظة
+    if (t.currency !== currency || t.pocket === 'savings') return 0;
     return t.direction === 'withdraw' ? -amount : amount;
   }
   if (t.type === 'savings') {
@@ -265,6 +266,9 @@ export function holdingDeltas(t: Entry): Record<string, number> {
     } else add(t.currency, amount);
   } else if (t.type === 'expense' && t.pocket === 'savings') {
     add(t.currency, -amount);
+  } else if (t.type === 'adjustment' && t.pocket === 'savings') {
+    // تسوية المدخرات تغيّر المدخرات بعملتها، ولا تمسّ المحفظة
+    add(t.currency, t.direction === 'withdraw' ? -amount : amount);
   }
   return out;
 }
