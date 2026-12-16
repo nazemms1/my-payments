@@ -212,6 +212,14 @@ export async function recordPayment(uid: string, input: PaymentInput): Promise<v
   });
 }
 
+/**
+ * تغيير مصدر سداد دين عليك: من المحفظة أو من المدخرات. لا يُعدَّل شيء غير المصدر،
+ * فالمبلغ والتاريخ والدين يبقون كما هم، ويتحوّل أثر الحركة بين المحفظة والمدخرات.
+ */
+export async function setPaymentSource(uid: string, id: string, pocket: Pocket): Promise<void> {
+  await updateDoc(doc(txCol(uid), id), { pocket });
+}
+
 // ---------- الإعدادات ----------
 
 export async function savePlanSettings(uid: string, settings: PlanSettings): Promise<void> {

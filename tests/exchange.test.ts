@@ -134,6 +134,26 @@ test('الدفع من المدخرات يُظهر أثره في المدخرات
   );
 });
 
+test('تغيير مصدر سداد الدين ينقل أثره بين المحفظة والمدخرات، والمبلغ يبقى كما هو', () => {
+  const deposit: Entry = { type: 'savings', amount: 30_000, currency: BASE_CURRENCY, direction: 'deposit', date: d(2026, 12, 7) };
+  const pay = (pocket: 'cash' | 'savings'): Entry => ({
+    type: 'expense',
+    amount: 500,
+    currency: BASE_CURRENCY,
+    isDebt: true,
+    debtRole: 'pay',
+    debtId: 'd2',
+    pocket,
+    date: d(2026, 12, 9),
+  });
+  const fromCash = [INCOME, deposit, pay('cash')];
+  const fromSavings = [INCOME, deposit, pay('savings')];
+  assert.equal(walletBalance(fromCash, BASE_CURRENCY), 119_500);
+  assert.equal(walletBalance(fromSavings, BASE_CURRENCY), 120_000);
+  assert.equal(holdingsOf(fromCash)[BASE_CURRENCY], 30_000);
+  assert.equal(holdingsOf(fromSavings)[BASE_CURRENCY], 29_500);
+});
+
 test('سعر الصرف الضمني يُحسب من المبلغين بين الليرة والدولار فقط', () => {
   assert.equal(exchangeRate(61_200, BASE_CURRENCY, 400, USD), 153);
   assert.equal(exchangeRate(100, USD, 15_900, BASE_CURRENCY), 159);

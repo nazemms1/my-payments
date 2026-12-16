@@ -7,13 +7,15 @@ import { VoiceSheet } from '../voice/VoiceSheet';
 import { SalarySheet } from '../salary/SalarySheet';
 import { DebtSheet } from '../debts/DebtSheet';
 import { SettleSheet } from '../debts/SettleSheet';
+import { PaymentSheet } from '../debts/PaymentSheet';
 
 type ActiveSheet =
   | { id: number; kind: 'transaction'; editing: Transaction | null; initialType: TxType | null; initialItem: string | null }
   | { id: number; kind: 'voice' }
   | { id: number; kind: 'salary'; editing: Transaction | null }
   | { id: number; kind: 'debt'; editing: Debt | null }
-  | { id: number; kind: 'settle'; debt: DebtView };
+  | { id: number; kind: 'settle'; debt: DebtView }
+  | { id: number; kind: 'payment'; payment: Transaction };
 
 interface SheetsValue {
   /** initialItem: يبدأ عملية جديدة داخل مخصص موجود، مثل «السيارة» */
@@ -22,6 +24,8 @@ interface SheetsValue {
   openSalary: (editing?: Transaction | null) => void;
   openDebt: (editing?: Debt | null) => void;
   openSettle: (debt: DebtView) => void;
+  /** سداد موجود على دين: يُعرض مصدره ويُغيَّر إن لزم */
+  openPayment: (payment: Transaction) => void;
 }
 
 const SheetsContext = createContext<SheetsValue | null>(null);
@@ -45,6 +49,7 @@ export function SheetsProvider({ children }: { children: ReactNode }) {
       openSalary: (editing = null) => open({ kind: 'salary', editing }),
       openDebt: (editing = null) => open({ kind: 'debt', editing }),
       openSettle: (debt) => open({ kind: 'settle', debt }),
+      openPayment: (payment) => open({ kind: 'payment', payment }),
     }),
     [open],
   );
@@ -65,6 +70,7 @@ export function SheetsProvider({ children }: { children: ReactNode }) {
       {active?.kind === 'salary' ? <SalarySheet key={active.id} editing={active.editing} onClose={close} /> : null}
       {active?.kind === 'debt' ? <DebtSheet key={active.id} editing={active.editing} onClose={close} /> : null}
       {active?.kind === 'settle' ? <SettleSheet key={active.id} debt={active.debt} onClose={close} /> : null}
+      {active?.kind === 'payment' ? <PaymentSheet key={active.id} payment={active.payment} onClose={close} /> : null}
     </SheetsContext.Provider>
   );
 }

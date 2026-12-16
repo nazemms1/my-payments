@@ -17,6 +17,11 @@ export function useOpenEntry(): (tx: Transaction) => void {
         sheets.openSalary(tx);
         return;
       }
+      // سداد الدين يُفتح بتفاصيله ومصدره، لا بنافذة الدين نفسها
+      if (tx.isDebt && tx.debtRole === 'pay') {
+        sheets.openPayment(tx);
+        return;
+      }
       if (tx.isDebt && tx.debtId) {
         const debt = debts.find((d) => d.id === tx.debtId);
         if (debt) {
