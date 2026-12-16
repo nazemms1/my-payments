@@ -21,6 +21,7 @@ export function TransactionRow({ tx, onClick }: { tx: Transaction; onClick: () =
     tx.type === 'savings' ? (tx.direction === 'withdraw' ? 'سحب من المدخرات' : 'تحويل إلى المدخرات') : null;
 
   const details = [
+    tx.item,
     tx.isDebt ? 'دين' : tx.type === 'savings' ? null : tx.category,
     savingsKind,
     tx.type === 'expense' && tx.pocket === 'savings' ? 'من المدخرات' : null,

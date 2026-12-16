@@ -6,6 +6,7 @@ import { useFinance } from '../../finance/FinanceProvider';
 import { monthKeyOf } from '../../lib/finance';
 import { dayLabel, toInputDate } from '../../lib/format';
 import { normalizeArabic } from '../../lib/parser';
+import { itemKey, summarizeItems } from '../../lib/items';
 import type { Transaction } from '../../types';
 import { useSheets } from '../sheets/SheetsProvider';
 import { useOpenEntry } from '../sheets/useOpenEntry';
@@ -30,8 +31,13 @@ function matchesFilter(tx: Transaction, filter: FilterKey): boolean {
 
 function searchText(tx: Transaction): string {
   return normalizeArabic(
-    [tx.note, tx.category, tx.currency, tx.toCurrency ?? '', String(tx.amount), tx.isSalary ? 'راتب' : ''].join(' '),
+    [tx.note, tx.category, tx.item ?? '', tx.currency, tx.toCurrency ?? '', String(tx.amount), tx.isSalary ? 'راتب' : ''].join(' '),
   ).toLowerCase();
+}
+
+/** عملية تنتمي إلى المخصص بمفتاحه: مصروف يحمل اسمه */
+function inItem(tx: Transaction, key: string): boolean {
+  return tx.type === 'expense' && !tx.isDebt && tx.item !== null && itemKey(tx.item) === key;
 }
 
 interface DayGroup {
@@ -50,22 +56,39 @@ export function TransactionsPage() {
   const { openTransaction } = useSheets();
   const [filter, setFilter] = useState<FilterKey>('all');
   const [query, setQuery] = useState('');
+  /** مفتاح المخصص المختار، أو null لعرض كل العمليات */
+  const [itemFilter, setItemFilter] = useState<string | null>(null);
+  const fxRate = view.settings.fxRate;
 
-  /** عدد عمليات الشهر في كل تبويب، ليظهر على الشريحة */
+  /** المخصصات من كل الأشهر، لتُعرض شرائح وإجماليات */
+  const items = useMemo(() => summarizeItems(transactions, month, fxRate), [transactions, month, fxRate]);
+  const recentItems = useMemo(
+    () => [...items].sort((a, b) => b.lastDate.getTime() - a.lastDate.getTime()),
+    [items],
+  );
+  const activeItem = itemFilter ? items.find((item) => itemKey(item.name) === itemFilter) : undefined;
+
+  /**
+   * عدد عمليات كل تبويب، ليظهر على الشريحة. مع اختيار مخصص تُحسب على عملياته وحدها،
+   * لأن القائمة حينها تعرضها من كل الأشهر.
+   */
   const counts = useMemo(() => {
     const result: Record<FilterKey, number> = { all: 0, expense: 0, income: 0, savings: 0, debt: 0 };
     for (const tx of transactions) {
-      if (monthKeyOf(tx.date) !== month) continue;
+      const inScope = itemFilter ? inItem(tx, itemFilter) : monthKeyOf(tx.date) === month;
+      if (!inScope) continue;
       for (const item of FILTERS) if (matchesFilter(tx, item.key)) result[item.key] += 1;
     }
     return result;
-  }, [transactions, month]);
+  }, [transactions, month, itemFilter]);
 
   const groups = useMemo<DayGroup[]>(() => {
     const needle = normalizeArabic(query.trim()).toLowerCase();
     const map = new Map<string, DayGroup>();
     for (const tx of transactions) {
-      if (monthKeyOf(tx.date) !== month) continue;
+      // المخصص المختار يعرض عملياته من كل الأشهر، لأن الهدف متابعة تراكمه
+      const inScope = itemFilter ? inItem(tx, itemFilter) : monthKeyOf(tx.date) === month;
+      if (!inScope) continue;
       if (!matchesFilter(tx, filter)) continue;
       if (needle && !searchText(tx).includes(needle)) continue;
 
@@ -78,11 +101,13 @@ export function TransactionsPage() {
       group.items.push(tx);
     }
     return [...map.values()];
-  }, [transactions, month, filter, query, view.today]);
+  }, [transactions, month, filter, query, itemFilter, view.today]);
 
   const count = groups.reduce((sum, g) => sum + g.items.length, 0);
   const filtering = Boolean(query.trim()) || filter !== 'all';
   const { income, expense, saved } = view.stats;
+
+  const toggleItem = (key: string) => setItemFilter((current) => (current === key ? null : key));
 
   return (
     <div className="grid gap-5">
@@ -98,6 +123,66 @@ export function TransactionsPage() {
               <SummaryTile label="المدخرات" value={saved} tone="text-savings" />
             </div>
           </section>
+
+          {recentItems.length > 0 ? (
+            <section aria-label="المخصصات" className="grid gap-2">
+              <p className="text-xs font-medium text-subtle">المخصصات</p>
+              <div role="group" aria-label="تصفية حسب المخصص" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+                {recentItems.map((item) => {
+                  const key = itemKey(item.name);
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      className="chip shrink-0"
+                      aria-pressed={itemFilter === key}
+                      onClick={() => toggleItem(key)}
+                    >
+                      {item.name}
+                      <span className="num ms-1.5 text-xs opacity-70">{item.count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          ) : null}
+
+          {activeItem ? (
+            <section aria-label={`مخصص ${activeItem.name}`} className="glass grid gap-3 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <p className="truncate font-bold">{activeItem.name}</p>
+                <div className="flex shrink-0 items-center gap-2">
+                  <Button size="sm" onClick={() => openTransaction(null, 'expense', activeItem.name)}>
+                    <Plus size={14} aria-hidden="true" />
+                    إضافة
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={() => setItemFilter(null)}>
+                    إلغاء
+                  </Button>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="rounded-2xl bg-black/20 p-3">
+                  <p className="text-[0.7rem] font-medium text-subtle sm:text-xs">هذا الشهر</p>
+                  <p className="num mt-1 truncate text-sm font-bold text-expense">
+                    <Money value={activeItem.monthTotal} />
+                  </p>
+                  <p className="text-xs text-subtle">
+                    {activeItem.monthCount} {activeItem.monthCount === 1 ? 'عملية' : 'عمليات'}
+                  </p>
+                </div>
+                <div className="rounded-2xl bg-black/20 p-3">
+                  <p className="text-[0.7rem] font-medium text-subtle sm:text-xs">كل الأشهر</p>
+                  <p className="num mt-1 truncate text-sm font-bold text-expense">
+                    <Money value={activeItem.total} />
+                  </p>
+                  <p className="text-xs text-subtle">
+                    {activeItem.count} {activeItem.count === 1 ? 'عملية' : 'عمليات'}
+                  </p>
+                </div>
+              </div>
+            </section>
+          ) : null}
 
           <div className="grid gap-3">
             <label className="relative block">
@@ -141,7 +226,8 @@ export function TransactionsPage() {
 
         <div className="grid min-w-0 gap-4 lg:col-span-8">
           <p className="text-xs text-subtle" aria-live="polite">
-            {count} {count === 1 ? 'عملية' : 'عمليات'} {filtering ? 'مطابقة' : 'في الشهر المعروض'}
+            {count} {count === 1 ? 'عملية' : 'عمليات'}{' '}
+            {activeItem ? `في مخصص «${activeItem.name}» عبر كل الأشهر` : filtering ? 'مطابقة' : 'في الشهر المعروض'}
           </p>
 
           {groups.length === 0 ? (

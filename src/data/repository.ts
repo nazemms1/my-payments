@@ -33,6 +33,7 @@ function transactionFields(input: TransactionInput) {
     date: Timestamp.fromDate(input.date),
     pocket: input.pocket,
     direction: input.direction,
+    item: input.item,
   };
 }
 

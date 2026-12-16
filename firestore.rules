@@ -11,9 +11,13 @@ service cloud.firestore {
     function validTransaction(data) {
       return data.keys().hasOnly([
           'type', 'amount', 'currency', 'rate', 'toAmount', 'toCurrency', 'category',
-          'note', 'date', 'createdAt', 'isDebt', 'debtId', 'debtRole', 'isSalary', 'salaryUsd'
+          'note', 'date', 'createdAt', 'isDebt', 'debtId', 'debtRole', 'isSalary', 'salaryUsd',
+          'pocket', 'direction', 'item'
         ])
         && data.type in ['income', 'expense', 'savings']
+        && data.get('pocket', 'cash') in ['cash', 'savings']
+        && data.get('direction', 'deposit') in ['deposit', 'withdraw']
+        && (data.get('item', null) == null || (data.get('item', null) is string && data.get('item', null).size() <= 60))
         && data.amount is number
         && data.amount > 0
         && data.currency is string

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeftRight, Copy, Mic, MicOff, Trash2, Wand2 } from 'lucide-react';
 import { APP_SETTINGS } from '../../config/app';
 import { Button, Field, IconButton, Money, Segmented, Sheet, invalidClass, useToast } from '../../components/ui';
@@ -9,6 +9,7 @@ import { BASE_CURRENCY, USD, monthKeyOf } from '../../lib/finance';
 import { defaultDateFor, fromInputDate, toInputDate } from '../../lib/format';
 import { cx } from '../../lib/cx';
 import { CATEGORIES, categoryForType, parseTransaction } from '../../lib/parser';
+import { cleanItemName, findItem, ITEM_MAX_LENGTH, itemKey, resolveItemName, summarizeItems, type ItemSummary } from '../../lib/items';
 import {
   baseHint,
   buildTransaction,
@@ -49,6 +50,7 @@ const FIELD_IDS: Record<TransactionField, string> = {
   rate: 'tx-rate',
   toAmount: 'tx-to-amount',
   toCurrency: 'tx-to-currency',
+  item: 'tx-item',
   date: 'tx-date',
 };
 
@@ -67,6 +69,8 @@ function withoutError(errors: FieldErrors, key: string): FieldErrors {
 interface TransactionSheetProps {
   editing: Transaction | null;
   initialType: TxType | null;
+  /** مخصص يبدأ به عملية جديدة، مثل فتح «السيارة» لإضافة عملية عليها */
+  initialItem: string | null;
   onClose: () => void;
 }
 
@@ -74,18 +78,34 @@ interface TransactionSheetProps {
  * نافذة العملية: مصروف أو دخل أو تحويل بين المحفظة والمدخرات في الاتجاهين، مع الدفع من المدخرات.
  * تُدخل بالصوت أو بالنص أو يدوياً، وتُعدّل عملية موجودة أو تنسخها كعملية جديدة بتاريخ اليوم.
  */
-export function TransactionSheet({ editing, initialType, onClose }: TransactionSheetProps) {
-  const { uid, month, setMonth, view } = useFinance();
+export function TransactionSheet({ editing, initialType, initialItem, onClose }: TransactionSheetProps) {
+  const { uid, month, setMonth, view, transactions } = useFinance();
   const toast = useToast();
   const fxRate = view.settings.fxRate;
 
+  /** المخصصات الموجودة، لتُقترح وتُعرض إجماليها أثناء الكتابة */
+  const items = useMemo(() => summarizeItems(transactions, month, fxRate), [transactions, month, fxRate]);
+  /** أحدث المخصصات استخداماً، لتظهر شرائح لاختيارها بنقرة واحدة */
+  const recentItems = useMemo(
+    () => [...items].sort((a, b) => b.lastDate.getTime() - a.lastDate.getTime()).slice(0, 8),
+    [items],
+  );
+
   /** العملية المعدَّلة، أو null عند الإنشاء */
   const [target, setTarget] = useState<Transaction | null>(editing);
-  const [values, setValues] = useState<TransactionFormValues>(() =>
-    editing
-      ? valuesFromTransaction(editing, fxRate)
-      : emptyTransactionValues(initialType ?? 'expense', fxRate, defaultDateFor(month)),
-  );
+  const [values, setValues] = useState<TransactionFormValues>(() => {
+    if (editing) return valuesFromTransaction(editing, fxRate);
+    const fresh = emptyTransactionValues(initialType ?? 'expense', fxRate, defaultDateFor(month));
+    // فتح عملية من مخصص موجود يملأ اسمه وتصنيف آخر عملية فيه
+    const known = initialItem ? findItem(initialItem, items) : undefined;
+    if (!known) return { ...fresh, item: initialItem ?? '' };
+    return {
+      ...fresh,
+      type: 'expense',
+      item: known.name,
+      category: CATEGORIES.expense.includes(known.lastCategory) ? known.lastCategory : fresh.category,
+    };
+  });
   const [errors, setErrors] = useState<FieldErrors>({});
   const [transcript, setTranscript] = useState('');
   const [busy, setBusy] = useState(false);
@@ -153,9 +173,25 @@ export function TransactionSheet({ editing, initialType, onClose }: TransactionS
 
   const focusField = (field: TransactionField) => document.getElementById(FIELD_IDS[field])?.focus();
 
+  /** كتابة اسم المخصص: إن طابق مخصصاً موجوداً يقترح تصنيف آخر عملية فيه */
+  const typeItem = (raw: string) => {
+    const match = findItem(raw, items);
+    setValues((prev) => ({
+      ...prev,
+      item: raw,
+      category: match && CATEGORIES.expense.includes(match.lastCategory) ? match.lastCategory : prev.category,
+    }));
+    setErrors((prev) => withoutError(prev, 'item'));
+  };
+
+  const currentItem = findItem(values.item, items);
+  const currentItemKey = itemKey(values.item);
+
   const save = async () => {
     const date = values.date ? fromInputDate(values.date) : null;
-    const problems = validateTransaction(values, date);
+    // المخصص يُحفظ باسمه الموجود إن طابقه، حتى لا يتكرر بكتابة مختلفة
+    const next: TransactionFormValues = { ...values, item: resolveItemName(values.item, items) ?? '' };
+    const problems = validateTransaction(next, date);
     if (problems.length > 0) {
       setErrors(Object.fromEntries(problems.map((p) => [p.field, p.message])) as FieldErrors);
       focusField(problems[0].field);
@@ -163,7 +199,7 @@ export function TransactionSheet({ editing, initialType, onClose }: TransactionS
       return;
     }
 
-    const built = buildTransaction(values, date);
+    const built = buildTransaction(next, date);
     if (!built.ok) {
       toast(built.error, 'error');
       return;
@@ -447,6 +483,46 @@ export function TransactionSheet({ editing, initialType, onClose }: TransactionS
           </section>
         ) : null}
 
+        {isExpense ? (
+          <section className="grid gap-3 rounded-2xl border border-white/10 bg-black/15 p-4" aria-label="المخصص">
+            <Field label="المخصص (اختياري)" htmlFor="tx-item" error={errors.item} hint="مثل: السيارة أو الكهرباء، لتجمع عليه عملياته">
+              <input
+                id="tx-item"
+                type="text"
+                list="item-options"
+                autoComplete="off"
+                maxLength={ITEM_MAX_LENGTH}
+                placeholder="اكتب اسماً جديداً أو اختر سابقاً"
+                aria-invalid={Boolean(errors.item)}
+                value={values.item}
+                onChange={(event) => typeItem(event.target.value)}
+                className={cx(inputClass, invalidClass(errors.item))}
+              />
+            </Field>
+
+            {recentItems.length > 0 ? (
+              <div role="group" aria-label="مخصصات سابقة" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+                {recentItems.map((item) => {
+                  const active = currentItemKey !== '' && itemKey(item.name) === currentItemKey;
+                  return (
+                    <button
+                      key={itemKey(item.name)}
+                      type="button"
+                      className="chip shrink-0"
+                      aria-pressed={active}
+                      onClick={() => typeItem(item.name)}
+                    >
+                      {item.name}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+
+            <ItemNote name={cleanItemName(values.item)} item={currentItem} />
+          </section>
+        ) : null}
+
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="التصنيف" htmlFor="tx-category">
             <select
@@ -490,7 +566,30 @@ export function TransactionSheet({ editing, initialType, onClose }: TransactionS
           <option key={c} value={c} />
         ))}
       </datalist>
+      <datalist id="item-options">
+        {items.map((item) => (
+          <option key={itemKey(item.name)} value={item.name} />
+        ))}
+      </datalist>
     </Sheet>
+  );
+}
+
+/** سطر تحت حقل المخصص: إن كان جديداً يُخبَر المستخدم بإنشائه، وإن كان موجوداً يُعرض إجماله حتى الآن */
+function ItemNote({ name, item }: { name: string; item: ItemSummary | undefined }) {
+  if (!name) return null;
+  if (!item) {
+    return (
+      <p className="text-xs text-subtle" aria-live="polite">
+        مخصص جديد: سيُنشأ «{name}» بهذه العملية
+      </p>
+    );
+  }
+  return (
+    <p className="text-xs text-subtle" aria-live="polite">
+      مخصص «{item.name}»: <span className="num text-ink-2">{item.count}</span> {item.count === 1 ? 'عملية' : 'عمليات'} حتى الآن، إجماليها{' '}
+      <Money value={item.total} className="text-ink-2" />
+    </p>
   );
 }
 

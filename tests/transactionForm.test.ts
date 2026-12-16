@@ -19,6 +19,7 @@ function values(over: Partial<TransactionFormValues>): TransactionFormValues {
     date: '2026-12-15',
     pocket: 'cash',
     direction: 'deposit',
+    item: '',
     ...over,
   };
 }

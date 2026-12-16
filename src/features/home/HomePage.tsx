@@ -1,6 +1,5 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { Settings } from 'lucide-react';
 import { useFinance } from '../../finance/FinanceProvider';
 import { MonthBar } from '../../components/layout/MonthBar';
 import { Card, CardHead, Money, ProgressBar } from '../../components/ui';
@@ -38,13 +37,7 @@ export function HomePage() {
 
   return (
     <div className="grid gap-5">
-      <MonthBar
-        trailing={
-          <Link to="/settings" className="icon-btn" aria-label="الإعدادات" title="الإعدادات">
-            <Settings size={18} />
-          </Link>
-        }
-      />
+      <MonthBar />
 
       <InstallBanner />
 

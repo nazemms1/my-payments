@@ -9,14 +9,15 @@ import { DebtSheet } from '../debts/DebtSheet';
 import { SettleSheet } from '../debts/SettleSheet';
 
 type ActiveSheet =
-  | { id: number; kind: 'transaction'; editing: Transaction | null; initialType: TxType | null }
+  | { id: number; kind: 'transaction'; editing: Transaction | null; initialType: TxType | null; initialItem: string | null }
   | { id: number; kind: 'voice' }
   | { id: number; kind: 'salary'; editing: Transaction | null }
   | { id: number; kind: 'debt'; editing: Debt | null }
   | { id: number; kind: 'settle'; debt: DebtView };
 
 interface SheetsValue {
-  openTransaction: (editing?: Transaction | null, initialType?: TxType | null) => void;
+  /** initialItem: يبدأ عملية جديدة داخل مخصص موجود، مثل «السيارة» */
+  openTransaction: (editing?: Transaction | null, initialType?: TxType | null, initialItem?: string | null) => void;
   openVoice: () => void;
   openSalary: (editing?: Transaction | null) => void;
   openDebt: (editing?: Debt | null) => void;
@@ -38,7 +39,8 @@ export function SheetsProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<SheetsValue>(
     () => ({
-      openTransaction: (editing = null, initialType = null) => open({ kind: 'transaction', editing, initialType }),
+      openTransaction: (editing = null, initialType = null, initialItem = null) =>
+        open({ kind: 'transaction', editing, initialType, initialItem }),
       openVoice: () => open({ kind: 'voice' }),
       openSalary: (editing = null) => open({ kind: 'salary', editing }),
       openDebt: (editing = null) => open({ kind: 'debt', editing }),
@@ -51,7 +53,13 @@ export function SheetsProvider({ children }: { children: ReactNode }) {
     <SheetsContext.Provider value={value}>
       {children}
       {active?.kind === 'transaction' ? (
-        <TransactionSheet key={active.id} editing={active.editing} initialType={active.initialType} onClose={close} />
+        <TransactionSheet
+          key={active.id}
+          editing={active.editing}
+          initialType={active.initialType}
+          initialItem={active.initialItem}
+          onClose={close}
+        />
       ) : null}
       {active?.kind === 'voice' ? <VoiceSheet key={active.id} onClose={close} /> : null}
       {active?.kind === 'salary' ? <SalarySheet key={active.id} editing={active.editing} onClose={close} /> : null}

@@ -30,6 +30,8 @@ export interface Transaction {
   pocket: Pocket;
   /** للتحويلات فقط: إيداع في المدخرات أو سحب منها */
   direction: SavingsDirection;
+  /** مخصص المصروف، مثل «السيارة»، ليُجمع مع عمليات أخرى بالاسم نفسه. null لبقية العمليات */
+  item: string | null;
 }
 
 export interface Debt {

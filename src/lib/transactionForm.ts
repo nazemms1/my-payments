@@ -2,6 +2,7 @@
 import { BASE_CURRENCY, USD, toBase } from './finance';
 import { CATEGORIES, categoryForType, type ParsedTransaction } from './parser';
 import { toInputDate } from './format';
+import { cleanItemName, ITEM_MAX_LENGTH } from './items';
 import type { Pocket, SavingsDirection, Transaction, TxType } from '../types';
 
 /** حقول النموذج كما يكتبها المستخدم (نصوص) */
@@ -20,6 +21,8 @@ export interface TransactionFormValues {
   pocket: Pocket;
   /** للتحويل: إيداع في المدخرات، أو سحب منها إلى المحفظة */
   direction: SavingsDirection;
+  /** للمصروف: اسم المخصص، مثل «السيارة». فارغ إن لم يُختر مخصص */
+  item: string;
 }
 
 /** عملية جاهزة للحفظ */
@@ -35,12 +38,13 @@ export interface TransactionInput {
   date: Date;
   pocket: Pocket;
   direction: SavingsDirection;
+  item: string | null;
 }
 
 export type BuildResult = { ok: true; value: TransactionInput } | { ok: false; error: string };
 
 /** الحقول التي يمكن أن تحمل خطأً، ليُعرض الخطأ بجوارها */
-export type TransactionField = 'type' | 'amount' | 'currency' | 'rate' | 'toAmount' | 'toCurrency' | 'date';
+export type TransactionField = 'type' | 'amount' | 'currency' | 'rate' | 'toAmount' | 'toCurrency' | 'item' | 'date';
 
 export interface FieldError {
   field: TransactionField;
@@ -79,6 +83,10 @@ export function validateTransaction(values: TransactionFormValues, date: Date | 
     const toCurrency = isSavings ? values.toCurrency.trim() || null : null;
     if (toAmount !== null && !(toAmount >= 0)) errors.push({ field: 'toAmount', message: 'المبلغ المستلم غير صحيح' });
     if (toAmount && !toCurrency) errors.push({ field: 'toCurrency', message: 'أدخل عملة المبلغ المستلم' });
+  }
+
+  if (values.type === 'expense' && cleanItemName(values.item).length > ITEM_MAX_LENGTH) {
+    errors.push({ field: 'item', message: `اسم المخصص لا يزيد على ${ITEM_MAX_LENGTH} حرفاً` });
   }
 
   if (!date || Number.isNaN(date.getTime())) errors.push({ field: 'date', message: 'اختر التاريخ' });
@@ -125,6 +133,7 @@ export function buildTransaction(values: TransactionFormValues, date: Date | nul
       date: date as Date,
       pocket: values.type === 'expense' ? values.pocket : 'cash',
       direction: isSavings ? values.direction : 'deposit',
+      item: values.type === 'expense' ? cleanItemName(values.item) || null : null,
     },
   };
 }
@@ -150,6 +159,7 @@ export function emptyTransactionValues(type: TxType, fxRate: number, date: Date)
     date: toInputDate(date),
     pocket: 'cash',
     direction: 'deposit',
+    item: '',
   };
 }
 
@@ -169,6 +179,7 @@ export function valuesFromTransaction(tx: Transaction, fxRate: number): Transact
     date: toInputDate(tx.date),
     pocket: tx.pocket,
     direction: tx.direction,
+    item: tx.item ?? '',
   };
 }
 
@@ -187,5 +198,6 @@ export function valuesFromParsed(parsed: ParsedTransaction, fxRate: number, date
     date: toInputDate(date),
     pocket: 'cash',
     direction: 'deposit',
+    item: '',
   };
 }

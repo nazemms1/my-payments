@@ -40,6 +40,7 @@ export function toTransaction(id: string, data: DocumentData): Transaction {
     salaryUsd: numOrNull(data.salaryUsd),
     pocket,
     direction,
+    item: textOrNull(data.item),
   };
 }
 
