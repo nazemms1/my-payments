@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  مانيفست التطبيق. يكتبه المشروع بنفسه، فلا يستبدله flutter create عند إنشاء مجلد android.
+  الصلاحيات الثلاث هنا لأن الإصدار النهائي (release) لا يضيف INTERNET تلقائياً كما يفعل وضع التطوير.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- الاتصال بـ Firebase (تسجيل الدخول والبيانات) -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- التسجيل الصوتي للعمليات -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <application
+        android:label="مصاريفي"
+        android:icon="@mipmap/ic_launcher">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:theme="@style/LaunchTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:hardwareAccelerated="true"
+            android:windowSoftInputMode="adjustResize">
+            <!-- يُطبَّق هذا الثيم بعد انتهاء شاشة الإطلاق -->
+            <meta-data
+                android:name="io.flutter.embedding.android.NormalTheme"
+                android:resource="@style/NormalTheme" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <meta-data
+            android:name="flutterEmbedding"
+            android:value="2" />
+    </application>
+
+    <!-- على أندرويد 11 وما بعده يجب التصريح بخدمة التعرف على الكلام كي يراها التطبيق -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
+</manifest>

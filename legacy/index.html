@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#03271e" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+  <meta name="apple-mobile-web-app-title" content="مصاريفي" />
+  <meta name="application-name" content="مصاريفي" />
+  <meta name="description" content="متابعة المحفظة والمصاريف والمدخرات والديون بالليرة السورية والدولار" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <title>مصاريفي</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <!-- إعداد Firebase غير مكتمل -->
+  <section id="setupView" class="login hidden">
+    <div class="glass setup-card">
+      <h1>خطوة أخيرة: إعداد Firebase</h1>
+      <p class="hint">افتح الملف <code>js/config.js</code> وضع فيه إعدادات مشروعك من Firebase، ثم حدّث الصفحة.</p>
+      <p class="hint">الخطوات كاملة في ملف README.md</p>
+    </div>
+  </section>
+
+  <!-- شاشة الدخول -->
+  <section id="loginView" class="login">
+    <div class="login-brand">
+      <span class="brand-mark lg" data-icon="wallet" aria-hidden="true"></span>
+      <h1>مصاريفي</h1>
+      <p>محفظتك ومدخراتك وديونك في مكان واحد</p>
+    </div>
+
+    <form id="loginForm" class="glass login-card">
+      <div class="field">
+        <label for="loginEmail">البريد الإلكتروني</label>
+        <input id="loginEmail" type="email" autocomplete="username" placeholder="name@example.com" required />
+      </div>
+      <div class="field">
+        <label for="loginPassword">كلمة المرور</label>
+        <input id="loginPassword" type="password" autocomplete="current-password" placeholder="••••••••" required />
+      </div>
+      <button id="loginBtn" class="btn btn-primary btn-block" type="submit">دخول</button>
+      <p id="loginError" class="form-error" role="alert"></p>
+    </form>
+
+    <div class="chips wrap login-chips">
+      <span class="chip static"><span class="chip-ico" data-icon="mic"></span>تسجيل صوتي</span>
+      <span class="chip static"><span class="chip-ico" data-icon="chart"></span>إحصاءات الشهر</span>
+      <span class="chip static"><span class="chip-ico" data-icon="debt"></span>متابعة الديون</span>
+    </div>
+  </section>
+
+  <!-- التطبيق -->
+  <main id="appView" class="app hidden" data-page="home">
+
+    <header class="appbar">
+      <div class="appbar-top">
+        <div class="appbar-title">
+          <span class="brand-mark" data-icon="wallet" aria-hidden="true"></span>
+          <h1 id="pageTitle">الرئيسية</h1>
+        </div>
+        <div class="appbar-tools">
+          <div class="cur-switch" data-cur-switch role="group" aria-label="العملة"></div>
+          <button id="avatarBtn" class="avatar" type="button" aria-label="الحساب والإعدادات">م</button>
+        </div>
+      </div>
+      <div class="month-nav">
+        <button id="prevMonth" class="icon-btn" type="button" aria-label="الشهر السابق" data-icon="prev"></button>
+        <div id="monthLabel" class="month-label">—</div>
+        <button id="nextMonth" class="icon-btn" type="button" aria-label="الشهر التالي" data-icon="next"></button>
+      </div>
+    </header>
+
+    <!-- الرئيسية: لوحة متابعة -->
+    <section id="page-home" class="page active">
+      <div id="installBar" class="install-bar hidden" role="region" aria-label="تثبيت التطبيق">
+        <span class="install-ico" data-icon="wallet" aria-hidden="true"></span>
+        <p id="installText"></p>
+        <button id="installBtn" class="btn btn-primary btn-sm" type="button">تثبيت</button>
+        <button id="installDismiss" class="install-close" type="button" aria-label="إخفاء">×</button>
+      </div>
+      <div id="dashKpis" class="dash-kpis"></div>
+      <section id="dashHero" class="glass-dark dash-hero"></section>
+      <section id="dashTrend" class="glass card dash-card dash-trend"></section>
+      <section id="dashBudget" class="glass card dash-card dash-budget"></section>
+      <section id="dashCompare" class="glass card dash-card dash-compare"></section>
+      <section id="dashCats" class="glass card dash-card dash-cats"></section>
+      <section id="dashRecent" class="glass card dash-card dash-recent"></section>
+      <section id="dashAlerts" class="glass card dash-card dash-alerts"></section>
+      <section id="dashAdvice" class="glass card dash-card dash-advice"></section>
+    </section>
+
+    <!-- العمليات -->
+    <section id="page-transactions" class="page">
+      <div class="toolbar">
+        <label class="search">
+          <span class="search-ico" data-icon="search"></span>
+          <input id="txSearch" type="search" placeholder="ابحث بالغرض أو التصنيف أو العملة" autocomplete="off" />
+        </label>
+        <div id="txChips" class="chips">
+          <button class="chip is-active" type="button" data-filter="all">الكل</button>
+          <button class="chip" type="button" data-filter="expense">مصروف</button>
+          <button class="chip" type="button" data-filter="income">دخل</button>
+          <button class="chip" type="button" data-filter="savings">ادخار</button>
+          <button class="chip" type="button" data-filter="debt">ديون</button>
+        </div>
+      </div>
+      <section id="txList" class="glass tx-group"></section>
+    </section>
+
+    <!-- الإحصاءات -->
+    <section id="page-stats" class="page">
+      <div id="kpis" class="kpis"></div>
+      <section id="planCard" class="glass card"></section>
+      <section id="allocCard" class="glass card"></section>
+      <section id="alertsCard" class="glass card"></section>
+      <section id="catCard" class="glass card"></section>
+      <section id="trendCard" class="glass card"></section>
+      <section id="holdCard" class="glass card"></section>
+      <section id="adviceCard" class="glass card"></section>
+    </section>
+
+    <!-- الديون -->
+    <section id="page-debts" class="page">
+      <div id="debtSummary" class="glass-dark debt-summary"></div>
+      <div class="section-head">
+        <h2>سجل الديون</h2>
+        <button id="addDebtBtn" class="btn btn-primary btn-sm" type="button">+ دين جديد</button>
+      </div>
+      <div class="seg-tabs" role="tablist">
+        <button type="button" role="tab" data-debt-tab="lent">مستحق لي</button>
+        <button type="button" role="tab" data-debt-tab="borrowed">مستحق عليّ</button>
+      </div>
+      <div id="debtList" class="debt-list"></div>
+    </section>
+
+    <!-- شريط التنقل السفلي -->
+    <nav class="tabbar" aria-label="التنقل الرئيسي">
+      <button class="tab is-active" type="button" data-tab="home">
+        <span data-icon="home"></span><span>الرئيسية</span><i class="tab-dot"></i>
+      </button>
+      <button class="tab" type="button" data-tab="transactions">
+        <span data-icon="list"></span><span>العمليات</span><i class="tab-dot"></i>
+      </button>
+      <button id="fabAdd" class="fab" type="button" aria-label="إضافة عملية" data-icon="plus"></button>
+      <button class="tab" type="button" data-tab="stats">
+        <span data-icon="chart"></span><span>الإحصاءات</span><i class="tab-dot"></i>
+      </button>
+      <button class="tab" type="button" data-tab="debts">
+        <span data-icon="debt"></span><span>الديون</span><i class="tab-dot"></i>
+      </button>
+    </nav>
+
+    <div id="backdrop" class="backdrop" data-close></div>
+
+    <!-- نافذة العملية -->
+    <section id="entrySheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="entryTitle">
+      <div class="sheet-handle"></div>
+      <header class="sheet-head">
+        <h2 id="entryTitle">عملية جديدة</h2>
+        <button class="icon-btn" type="button" data-close aria-label="إغلاق" data-icon="close"></button>
+      </header>
+
+      <form id="txForm" class="sheet-body">
+        <div class="voice-box">
+          <button id="micBtn" class="mic" type="button" aria-label="ابدأ التسجيل الصوتي" data-icon="mic"></button>
+          <div class="voice-text">
+            <p id="micStatus" class="status">اضغط الميكروفون وتكلم</p>
+            <textarea id="transcript" rows="2" placeholder="سيظهر كلامك هنا، ويمكنك تعديله"></textarea>
+            <div class="voice-actions">
+              <button id="parseBtn" class="link-btn" type="button">تعبئة الحقول من النص</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="chips">
+          <button class="chip" type="button" data-example="صرفت خمسة وعشرين ليرة على الغداء">مثال: 25 ليرة غداء</button>
+          <button class="chip" type="button" data-example="استلمت ثلاثة آلاف دولار راتب">مثال: راتب 3000 دولار</button>
+        </div>
+
+        <div class="seg-type" role="radiogroup" aria-label="نوع العملية">
+          <label class="t-out"><input type="radio" name="txType" value="expense" /><span>مصروف</span></label>
+          <label class="t-in"><input type="radio" name="txType" value="income" /><span>دخل</span></label>
+          <label class="t-sv"><input type="radio" name="txType" value="savings" /><span>ادخار / تصريف</span></label>
+        </div>
+
+        <div class="field-group">
+          <p class="group-label">المبلغ والعملة</p>
+          <div class="amount-wrap">
+            <input id="amount" class="amount-input" type="number" step="any" min="0" inputmode="decimal" placeholder="0" aria-label="المبلغ" />
+            <input id="currency" class="cur-input" list="currencyList" autocomplete="off" placeholder="العملة" aria-label="العملة" />
+          </div>
+        </div>
+
+        <div id="savingsExtra" class="savings-block hidden">
+          <div class="savings-head">
+            <p class="group-label">المبلغ الذي استلمته مقابله</p>
+            <button id="swapBtn" class="link-btn" type="button">⇄ تبديل</button>
+          </div>
+          <div class="amount-wrap">
+            <input id="toAmount" class="amount-input" type="number" step="any" min="0" inputmode="decimal" placeholder="0" aria-label="المبلغ المستلم" />
+            <input id="toCurrency" class="cur-input" list="currencyList" autocomplete="off" placeholder="عملة" aria-label="عملة المستلم" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="note">الغرض / ملاحظة</label>
+          <input id="note" type="text" placeholder="مثال: غداء مع العائلة" />
+        </div>
+
+        <div class="row-2">
+          <div class="field">
+            <label for="category">التصنيف</label>
+            <select id="category"></select>
+          </div>
+          <div class="field">
+            <label for="txDate">التاريخ</label>
+            <input id="txDate" type="date" />
+          </div>
+        </div>
+      </form>
+
+      <footer class="sheet-foot">
+        <div id="entryFootRow" class="row">
+          <button id="deleteTxBtn" class="btn btn-danger hidden" type="button">حذف</button>
+          <button id="saveBtn" class="btn btn-primary" type="submit" form="txForm">حفظ</button>
+        </div>
+      </footer>
+    </section>
+
+    <!-- نافذة التسجيل الصوتي المتواصل: كل عبارة تصبح عملية مسودة تختار نوعها قبل الحفظ -->
+    <section id="voiceSheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="voiceTitle">
+      <div class="sheet-handle"></div>
+      <header class="sheet-head">
+        <h2 id="voiceTitle">تسجيل صوتي</h2>
+        <button class="icon-btn" type="button" data-close aria-label="إغلاق" data-icon="close"></button>
+      </header>
+
+      <div class="sheet-body">
+        <div class="voice-box">
+          <button id="voiceBtn" class="mic" type="button" aria-label="تشغيل أو إيقاف التسجيل" data-icon="mic"></button>
+          <div class="voice-text">
+            <p id="voiceStatus" class="status">اضغط الميكروفون وقل العملية</p>
+            <p id="voiceNow" class="voice-now" aria-live="polite"></p>
+          </div>
+        </div>
+        <p class="voice-hint">قل كل عملية بجملة، مثل: «صرفت خمسة وعشرين ليرة على الغداء»، وتوقف قليلاً. تُضاف كل عملية هنا، فتختار نوعها (مصروف أو دخل أو ادخار) وتعدّل ما يلزم، ثم تحفظ الكل مرة واحدة.</p>
+        <div id="voiceList" class="voice-list"></div>
+      </div>
+
+      <footer class="sheet-foot">
+        <div class="row single">
+          <button id="voiceSaveBtn" class="btn btn-primary" type="button" disabled>لا توجد عمليات بعد</button>
+        </div>
+      </footer>
+    </section>
+
+    <!-- نافذة الدين -->
+    <section id="debtSheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="debtTitle">
+      <div class="sheet-handle"></div>
+      <header class="sheet-head">
+        <h2 id="debtTitle">دين جديد</h2>
+        <button class="icon-btn" type="button" data-close aria-label="إغلاق" data-icon="close"></button>
+      </header>
+
+      <form id="debtForm" class="sheet-body">
+        <div class="seg-type two" role="radiogroup" aria-label="اتجاه الدين">
+          <label class="t-debt"><input type="radio" name="debtDir" value="lent" checked /><span>مستحق لي</span></label>
+          <label class="t-borrowed"><input type="radio" name="debtDir" value="borrowed" /><span>مستحق عليّ</span></label>
+        </div>
+
+        <div class="field">
+          <label for="debtPerson">الشخص</label>
+          <input id="debtPerson" type="text" placeholder="مثال: أحمد" autocomplete="off" />
+        </div>
+
+        <div class="field-group">
+          <p class="group-label">المبلغ والعملة</p>
+          <div class="amount-wrap">
+            <input id="debtAmount" class="amount-input" type="number" step="any" min="0" inputmode="decimal" placeholder="0" aria-label="المبلغ" />
+            <input id="debtCurrency" class="cur-input" list="currencyList" autocomplete="off" placeholder="العملة" aria-label="العملة" />
+          </div>
+        </div>
+
+        <div class="row-2">
+          <div class="field">
+            <label for="debtDue">موعد السداد</label>
+            <input id="debtDue" type="date" />
+          </div>
+          <div class="field">
+            <label for="debtNote">ملاحظة</label>
+            <input id="debtNote" type="text" placeholder="اختيارية" />
+          </div>
+        </div>
+
+        <label id="debtMoveWrap" class="check-row">
+          <input id="debtMoveCash" type="checkbox" />
+          <span>
+            حركة نقدية في المحفظة
+            <small class="hint">فعّله فقط إن استلمت المبلغ نقداً (دين عليك) أو أعطيته نقداً (دين لك) الآن. اتركه فارغاً إن كان الدين التزاماً، فلا يتغير رصيد المحفظة.</small>
+          </span>
+        </label>
+      </form>
+
+      <footer class="sheet-foot">
+        <div id="debtFootRow" class="row">
+          <button id="deleteDebtBtn" class="btn btn-danger hidden" type="button">حذف الدين</button>
+          <button id="debtSubmit" class="btn btn-primary" type="submit" form="debtForm">حفظ</button>
+        </div>
+      </footer>
+    </section>
+
+    <!-- نافذة تسجيل السداد -->
+    <section id="settleSheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="settleTitle">
+      <div class="sheet-handle"></div>
+      <header class="sheet-head">
+        <h2 id="settleTitle">تسجيل سداد</h2>
+        <button class="icon-btn" type="button" data-close aria-label="إغلاق" data-icon="close"></button>
+      </header>
+
+      <form id="settleForm" class="sheet-body">
+        <div class="settle-info">
+          <b id="settlePerson"></b>
+          <span id="settleInfo" class="hint"></span>
+        </div>
+
+        <div class="field-group">
+          <p class="group-label">المبلغ المسدد</p>
+          <div class="amount-wrap">
+            <input id="settleAmount" class="amount-input" type="number" step="any" min="0" inputmode="decimal" placeholder="0" aria-label="المبلغ المسدد" />
+            <span id="settleCur" class="amount-cur"></span>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="settleDate">تاريخ السداد</label>
+          <input id="settleDate" type="date" />
+        </div>
+      </form>
+
+      <footer class="sheet-foot">
+        <div class="row">
+          <button id="settleFullBtn" class="btn btn-ghost" type="button">سداد كامل</button>
+          <button id="settleSubmit" class="btn btn-primary" type="submit" form="settleForm">تسجيل السداد</button>
+        </div>
+      </footer>
+    </section>
+
+    <!-- نافذة الإعدادات -->
+    <section id="settingsSheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+      <div class="sheet-handle"></div>
+      <header class="sheet-head">
+        <h2 id="settingsTitle">الحساب والإعدادات</h2>
+        <button class="icon-btn" type="button" data-close aria-label="إغلاق" data-icon="close"></button>
+      </header>
+
+      <div class="sheet-body">
+        <div class="info-row">
+          <span>الحساب</span>
+          <b id="accountMail" class="account-mail"></b>
+        </div>
+
+        <div>
+          <h3 class="sub-title">الميزانية والاحتياطي لكل عملة</h3>
+          <p class="hint">الميزانية الشهرية (يمكنك وضع راتبك هنا) تُقسَّم على أيام الشهر كاملة لتعطيك المسموح يومياً، وتُستخدم لتنبيهك قبل المرحلة الخطرة (عند 75% ثم 90%). الحد الأدنى للرصيد هو المبلغ الذي تريد الاحتفاظ به دائماً.</p>
+          <div id="limitRows" class="limit-list"></div>
+        </div>
+
+        <button id="logoutBtn" class="btn btn-danger btn-block" type="button">
+          <span data-icon="logout"></span>تسجيل الخروج
+        </button>
+      </div>
+
+      <footer class="sheet-foot">
+        <div class="row single">
+          <button id="saveLimitsBtn" class="btn btn-primary" type="button">حفظ الإعدادات</button>
+        </div>
+      </footer>
+    </section>
+
+    <datalist id="currencyList"></datalist>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="js/app.js"></script>
+  <script>
+    // تسجيل الوكيل المخزّن ليفتح التطبيق بسرعة ويعمل عند ضعف الاتصال
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+    }
+  </script>
+</body>
+</html>

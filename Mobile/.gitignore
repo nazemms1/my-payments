@@ -1,0 +1,34 @@
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub/
+.pub-cache/
+/build/
+**/doc/api/
+**/ios/Flutter/.last_build_id
+
+# Android (يُولَّد بـ flutter create)
+**/android/**/gradle-wrapper.jar
+**/android/.gradle
+**/android/captures/
+**/android/gradlew
+**/android/gradlew.bat
+**/android/local.properties
+**/android/**/GeneratedPluginRegistrant.java
+
+# مفاتيح التوقيع: لا تُرفع أبداً
+**/android/key.properties
+*.jks
+*.keystore
+
+# IDEs والملفات المؤقتة
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/
+.DS_Store
+*.log
+*.swp

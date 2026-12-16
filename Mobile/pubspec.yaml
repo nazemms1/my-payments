@@ -1,0 +1,33 @@
+name: my_payments
+description: "مصاريفي: تطبيق الجوال لتتبع الدخل والمصاريف والديون، يشارك البيانات نفسها مع لوحة الويب."
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.8.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+
+  # Firebase: نفس المشروع ونفس المجموعات التي تستخدمها لوحة الويب
+  firebase_core: ^3.13.0
+  firebase_auth: ^5.6.0
+  cloud_firestore: ^5.6.0
+
+  # الحالة والتنسيق والرسوم والصوت والخط
+  provider: ^6.1.2
+  intl: ^0.20.2
+  fl_chart: ^1.0.0
+  speech_to_text: ^7.0.0
+  google_fonts: ^6.2.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
