@@ -15,21 +15,22 @@ const POCKET_OPTIONS: ReadonlyArray<{ value: Pocket; label: string }> = [
 
 const inputClass = 'field-input';
 
-/** تسجيل سداد على دين. السداد بالدولار يرث سعر الدين الذي أُنشئ به */
+/** تسجيل سداد على دين. الدين والسداد بعملته الأصلية، والمعادل بالليرة تقدير بسعر الإعدادات الحالي فقط */
 export function SettleSheet({ debt, onClose }: { debt: DebtView; onClose: () => void }) {
   const { uid, view } = useFinance();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
 
   const isUsd = debt.currency === USD;
-  const rate = isUsd ? (debt.rate ?? view.settings.fxRate) : null;
+  // المعادل بالليرة تقدير فقط بسعر الإعدادات الحالي، ولا يُحفظ مع السداد
+  const estimate = isUsd ? view.settings.fxRate : null;
   const remaining = Math.round(debt.remaining * 100) / 100;
 
   const [amount, setAmount] = useState(String(remaining));
   const [date, setDate] = useState(toInputDate(new Date()));
 
   const value = Number(amount);
-  const baseValue = rate !== null && value > 0 ? value * rate : null;
+  const baseValue = estimate !== null && value > 0 ? value * estimate : null;
   const lent = debt.direction === 'lent';
 
   // السداد لدين عليك يمكن أن يُدفع من المدخرات بعملتها، والمتاح منها يُعرض للمستخدم
@@ -44,7 +45,7 @@ export function SettleSheet({ debt, onClose }: { debt: DebtView; onClose: () => 
 
     setBusy(true);
     try {
-      await recordPayment(uid, { debt, amount: value, date: fromInputDate(date), rate, pocket: lent ? 'cash' : pocket });
+      await recordPayment(uid, { debt, amount: value, date: fromInputDate(date), pocket: lent ? 'cash' : pocket });
       const fullyPaid = value >= debt.remaining - 0.005;
       toast(fullyPaid ? 'تم سداد الدين بالكامل ✓' : 'تم تسجيل السداد ✓');
       onClose();
@@ -85,7 +86,7 @@ export function SettleSheet({ debt, onClose }: { debt: DebtView; onClose: () => 
           </p>
           {debt.remainingBase > 0 && isUsd ? (
             <p className="mt-1 text-xs text-subtle">
-              ≈ <Money value={debt.remainingBase} currency={BASE_CURRENCY} /> بسعر {rate}
+              ≈ <Money value={debt.remainingBase} currency={BASE_CURRENCY} /> تقديراً بسعر {estimate}
             </p>
           ) : null}
         </div>

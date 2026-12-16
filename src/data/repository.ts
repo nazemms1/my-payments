@@ -95,7 +95,6 @@ export interface DebtInput {
   person: string;
   amount: number;
   currency: string;
-  rate: number | null;
   dueDate: Date | null;
   note: string;
 }
@@ -110,7 +109,8 @@ function debtFields(input: DebtInput) {
     person: input.person,
     amount: input.amount,
     currency: input.currency,
-    rate: input.currency === USD ? input.rate : null,
+    // الدين يبقى بعملته، ولا يُحفظ معه سعر صرف
+    rate: null,
     dueDate: input.dueDate ? Timestamp.fromDate(input.dueDate) : null,
     note: input.note,
   };
@@ -122,7 +122,7 @@ function cashFields(input: DebtInput, debtId: string) {
     type: input.direction === 'lent' ? 'expense' : 'income',
     amount: input.amount,
     currency: input.currency,
-    rate: input.currency === USD ? input.rate : null,
+    rate: null,
     toAmount: null,
     toCurrency: null,
     category: 'أخرى',
@@ -185,8 +185,6 @@ export interface PaymentInput {
   debt: Debt;
   amount: number;
   date: Date;
-  /** سعر الصرف المعتمد لسداد دين بالدولار، ويرث سعر الدين إن وُجد */
-  rate: number | null;
   /** مصدر المال عند السداد لدين عليك: المحفظة أو المدخرات */
   pocket?: Pocket;
 }
@@ -199,7 +197,7 @@ export async function recordPayment(uid: string, input: PaymentInput): Promise<v
     type: lent ? 'income' : 'expense',
     amount: input.amount,
     currency: debt.currency,
-    rate: debt.currency === USD ? input.rate : null,
+    rate: null,
     toAmount: null,
     toCurrency: null,
     category: 'أخرى',

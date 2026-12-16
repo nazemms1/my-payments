@@ -34,8 +34,9 @@ test('العمليات القديمة بالدولار تُحسب بالسعر �
   assert.ok(out.every((t) => t.currency === BASE_CURRENCY));
 });
 
-test('المتبقي من دين بالدولار يُحوَّل بسعر الدين المحفوظ', () => {
-  assert.equal(remainingBase({ remaining: 200, currency: USD, rate: 159 }, 170), 31800);
+test('المتبقي من دين بالدولار يُقيَّم بسعر الإعدادات الحالي فقط، ولا يُعتمد سعر محفوظ معه', () => {
+  // السعر المحفوظ القديم 159 لا يؤثر، والمعادل يتبع السعر التقديري الحالي 170
+  assert.equal(remainingBase({ remaining: 200, currency: USD, rate: 159 }, 170), 34000);
   assert.equal(remainingBase({ remaining: 200, currency: USD }, 170), 34000);
 });
 
@@ -73,16 +74,16 @@ test('نسب مخصصة من الإعدادات: البنود غير المذك�
   assert.equal(p.unallocatedPct, 100 - p.totalPct);
 });
 
-test('الراتب المعتمد: المسجّل أولاً، ثم المتوقع للشهر الحالي، ولا شيء للأشهر الماضية', () => {
+test('الراتب المعتمد: المسجّل أولاً، ثم آخر راتب سابق، ثم المتوقع للشهر الحالي، ولا شيء للأشهر الماضية', () => {
   const recorded = [{ isSalary: true, amount: 150000, date: d(2026, 12, 1) }];
   assert.deepEqual(salaryBasis({ txs: recorded, key: KEY, todayKey: KEY, usd: 1000, rate: 159 }),
-    { amount: 150000, source: 'recorded' });
+    { amount: 150000, source: 'recorded', fromKey: KEY });
   assert.deepEqual(salaryBasis({ txs: [], key: KEY, todayKey: KEY, usd: 1000, rate: 159 }),
-    { amount: 159000, source: 'expected' });
+    { amount: 159000, source: 'expected', fromKey: null });
   assert.deepEqual(salaryBasis({ txs: [], key: '2026-11', todayKey: KEY, usd: 1000, rate: 159 }),
-    { amount: 0, source: 'none' });
+    { amount: 0, source: 'none', fromKey: null });
   assert.deepEqual(salaryBasis({ txs: [], key: KEY, todayKey: KEY, usd: 0, rate: 159 }),
-    { amount: 0, source: 'none' });
+    { amount: 0, source: 'none', fromKey: null });
 });
 
 test('حالة البند: أقل من 75 تعني مستقر، ثم تحذير، ثم خطر، ثم تجاوز', () => {

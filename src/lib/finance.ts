@@ -89,7 +89,8 @@ export interface DebtProgressFields {
 
 export type ItemState = 'none' | 'ok' | 'warn' | 'danger' | 'over';
 export type PlanGroupKey = 'needs' | 'wants' | 'savings';
-export type SalarySource = 'recorded' | 'expected' | 'none';
+/** recorded: مسجّل لهذا الشهر، carried: آخر راتب مسجّل قبله، expected: تقدير من الإعدادات، none: لا راتب */
+export type SalarySource = 'recorded' | 'carried' | 'expected' | 'none';
 
 export interface PlanItemDef {
   key: string;
@@ -156,6 +157,8 @@ export interface PlanUsage {
 export interface SalaryBasis {
   amount: number;
   source: SalarySource;
+  /** الشهر الذي أُخذ منه الراتب: الشهر نفسه إن كان مسجّلاً، أو آخر شهر سُجّل فيه راتب */
+  fromKey: string | null;
 }
 
 export interface Allocation {
@@ -253,6 +256,100 @@ export function holdingsOf(txs: readonly Entry[]): Record<string, number> {
   return holdings;
 }
 
+/** ترتيب العملات: الليرة السورية أولاً ثم الدولار ثم غيرهما */
+export function currencyRank(currency: string): number {
+  return currency === BASE_CURRENCY ? 0 : currency === USD ? 1 : 2;
+}
+
+/** كل العملات الواردة في العمليات، مرتبةً، والليرة السورية موجودة دائماً */
+export function currenciesIn(txs: readonly Entry[]): string[] {
+  const set = new Set<string>([BASE_CURRENCY]);
+  for (const t of txs) {
+    set.add(t.currency);
+    if (t.toCurrency) set.add(t.toCurrency);
+  }
+  return [...set].sort((a, b) => currencyRank(a) - currencyRank(b) || a.localeCompare(b, 'ar'));
+}
+
+/**
+ * الكشف النقدي لعملة في شهر: يبدأ بالمرحّل من الشهر السابق، ثم حركة الشهر، وينتهي بالمتبقي
+ * الذي ينتقل تلقائياً إلى الشهر التالي. المتبقي يساوي رصيد المحفظة بنهاية الشهر بالضبط،
+ * لأن كل حركة تُصنَّف هنا بالقواعد نفسها التي يحسب بها walletBalance.
+ */
+export interface CashLedger {
+  key: string;
+  currency: string;
+  /** المرحّل: رصيد المحفظة قبل بداية الشهر */
+  opening: number;
+  income: number;
+  expense: number;
+  /** سداد ديون لك وصل نقداً */
+  debtIn: number;
+  /** سداد ديون عليك خرج نقداً */
+  debtOut: number;
+  /** ما نُقل من المحفظة إلى المدخرات */
+  savingsIn: number;
+  /** ما نُقل من المدخرات إلى المحفظة بالعملة نفسها */
+  savingsOut: number;
+  /** المتبقي بنهاية الشهر، وهو المرحّل إلى الشهر التالي */
+  closing: number;
+}
+
+export function cashLedger(txs: readonly Entry[], key: string, currency: string): CashLedger {
+  const opening = walletBalance(
+    txs.filter((t) => monthKeyOf(t.date) < key),
+    currency,
+  );
+  const ledger: CashLedger = {
+    key,
+    currency,
+    opening,
+    income: 0,
+    expense: 0,
+    debtIn: 0,
+    debtOut: 0,
+    savingsIn: 0,
+    savingsOut: 0,
+    closing: opening,
+  };
+
+  for (const t of txs) {
+    if (monthKeyOf(t.date) !== key) continue;
+    if (t.isDebt && t.debtRole === 'open') continue;
+    const amount = Number(t.amount) || 0;
+
+    if (t.type === 'savings') {
+      if (t.direction === 'withdraw') {
+        if (t.toCurrency === currency) ledger.savingsOut += Number(t.toAmount) || 0;
+      } else if (t.currency === currency) {
+        ledger.savingsIn += amount;
+      }
+      continue;
+    }
+
+    if (t.currency !== currency || t.pocket === 'savings') continue;
+    if (t.type === 'income') {
+      if (t.isDebt) ledger.debtIn += amount;
+      else ledger.income += amount;
+    } else if (t.isDebt) {
+      ledger.debtOut += amount;
+    } else {
+      ledger.expense += amount;
+    }
+  }
+
+  ledger.closing =
+    opening + ledger.income - ledger.expense + ledger.debtIn - ledger.debtOut - ledger.savingsIn + ledger.savingsOut;
+  return ledger;
+}
+
+/** هل في الكشف رصيد مرحّل أو أي حركة؟ لإخفاء العملات الفارغة */
+export function isActiveLedger(ledger: CashLedger): boolean {
+  return [ledger.opening, ledger.income, ledger.expense, ledger.debtIn, ledger.debtOut, ledger.savingsIn, ledger.savingsOut].some(
+    (value) => value !== 0,
+  );
+}
+
 /** إحصاءات شهر محدد لعملة محددة. الديون مستبعدة لأنها ليست دخلاً ولا مصروفاً */
 export function monthStats(txs: readonly Entry[], key: string, currency: string): MonthStats {
   const list = txs.filter((t) => t.currency === currency && monthKeyOf(t.date) === key);
@@ -275,6 +372,66 @@ export function monthStats(txs: readonly Entry[], key: string, currency: string)
     .sort((a, b) => b.amount - a.amount);
 
   return { income, expense, saved, remaining: income - expense - saved, categories, count: list.length };
+}
+
+/** تفصيل الشهر لعملة واحدة بقيمها الأصلية. لا يُحوَّل شيء ولا يُدمج مع عملة أخرى */
+export interface CurrencyBreakdown {
+  currency: string;
+  income: number;
+  expense: number;
+  /** صافي المدخرات بهذه العملة: الإيداع يزيدها، والسحب منها ينقصها */
+  saved: number;
+  /** الدخل ناقص المصاريف والمدخرات بهذه العملة */
+  remaining: number;
+  count: number;
+  categories: CategoryTotal[];
+}
+
+/**
+ * تفصيل الشهر لكل عملة على حدة، بقيمها الأصلية. الديون مستبعدة كما في الإحصاءات.
+ * الترتيب: الليرة السورية أولاً ثم الدولار ثم غيرهما.
+ */
+export function currencyBreakdown(txs: readonly Entry[], key: string): CurrencyBreakdown[] {
+  const groups = new Map<
+    string,
+    { income: number; expense: number; saved: number; count: number; byCategory: Map<string, number> }
+  >();
+
+  for (const t of txs) {
+    if (t.isDebt || monthKeyOf(t.date) !== key) continue;
+    let group = groups.get(t.currency);
+    if (!group) {
+      group = { income: 0, expense: 0, saved: 0, count: 0, byCategory: new Map() };
+      groups.set(t.currency, group);
+    }
+
+    const amount = Number(t.amount) || 0;
+    group.count += 1;
+    if (t.type === 'income') {
+      group.income += amount;
+    } else if (t.type === 'expense') {
+      group.expense += amount;
+      const name = t.category || 'أخرى';
+      group.byCategory.set(name, (group.byCategory.get(name) || 0) + amount);
+    } else {
+      // المدخرات بعملتها: المبلغ المستلم بالليرة عند السحب لا يدخل هنا
+      group.saved += t.direction === 'withdraw' ? -amount : amount;
+    }
+  }
+
+  return [...groups.entries()]
+    .sort(([a], [b]) => currencyRank(a) - currencyRank(b) || a.localeCompare(b, 'ar'))
+    .map(([currency, group]) => ({
+      currency,
+      income: group.income,
+      expense: group.expense,
+      saved: group.saved,
+      remaining: group.income - group.expense - group.saved,
+      count: group.count,
+      categories: [...group.byCategory.entries()]
+        .map(([name, amount]) => ({ name, amount, pct: group.expense > 0 ? (amount / group.expense) * 100 : 0 }))
+        .sort((a, b) => b.amount - a.amount),
+    }));
 }
 
 /**
@@ -546,9 +703,12 @@ export function toBaseTransactions<T extends Entry>(txs: readonly T[], currentRa
   return { txs: out, skipped };
 }
 
-/** المتبقي من دين بالليرة السورية */
-export function remainingBase(debt: { remaining: number; currency: string; rate?: number | null }, currentRate: number): number {
-  return toBase(debt.remaining, debt.currency, debt.rate || currentRate) ?? 0;
+/**
+ * المتبقي من دين بالليرة السورية، تقديراً بسعر الإعدادات الحالي. الدين يبقى بعملته الأصلية
+ * ولا يُحفظ معه سعر صرف، فيتغير معادله بالليرة مع السعر التقديري فقط.
+ */
+export function remainingBase(debt: { remaining: number; currency: string }, currentRate: number): number {
+  return toBase(debt.remaining, debt.currency, currentRate) ?? 0;
 }
 
 /** قيمة المقتنيات بالليرة السورية. ما لا يمكن تقييمه (مثل الذهب) يُعاد اسمه فقط */
@@ -640,7 +800,10 @@ export function budgetPlan({ salary, pctMap = null }: { salary: number; pctMap?:
   };
 }
 
-/** الراتب المعتمد لشهر: المسجّل فعلاً إن وُجد، وإلا المتوقع للشهر الحالي والقادمة، وإلا صفر */
+/**
+ * الراتب المعتمد لشهر. الراتب لا يُجدَّد كل شهر، فالأولوية:
+ * 1) المسجّل لهذا الشهر، 2) آخر راتب مسجّل قبله (يُرحَّل)، 3) تقدير الإعدادات للشهر الحالي والقادم، 4) لا شيء.
+ */
 export function salaryBasis({
   txs,
   key,
@@ -655,10 +818,18 @@ export function salaryBasis({
   rate: number;
 }): SalaryBasis {
   const recorded = txs.filter((t) => t.isSalary && monthKeyOf(t.date) === key);
-  if (recorded.length) return { amount: sumBy(recorded, (t) => t.amount), source: 'recorded' };
+  if (recorded.length) return { amount: sumBy(recorded, (t) => t.amount), source: 'recorded', fromKey: key };
+
+  const earlier = txs.filter((t) => t.isSalary && monthKeyOf(t.date) < key);
+  if (earlier.length) {
+    const lastKey = earlier.reduce((best, t) => (monthKeyOf(t.date) > best ? monthKeyOf(t.date) : best), '');
+    const carried = earlier.filter((t) => monthKeyOf(t.date) === lastKey);
+    return { amount: sumBy(carried, (t) => t.amount), source: 'carried', fromKey: lastKey };
+  }
+
   const expected = (Number(usd) || 0) * (Number(rate) || 0);
-  if (expected > 0 && key >= todayKey) return { amount: expected, source: 'expected' };
-  return { amount: 0, source: 'none' };
+  if (expected > 0 && key >= todayKey) return { amount: expected, source: 'expected', fromKey: null };
+  return { amount: 0, source: 'none', fromKey: null };
 }
 
 /** حالة البند حسب نسبة ما صُرف من مخصصه: ok دون 75%، ثم warn حتى 90%، ثم danger حتى 100%، ثم over */

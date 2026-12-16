@@ -3,7 +3,7 @@ import { Plus, Search, X } from 'lucide-react';
 import { MonthBar } from '../../components/layout/MonthBar';
 import { Button, Card, IconButton, Money } from '../../components/ui';
 import { useFinance } from '../../finance/FinanceProvider';
-import { monthKeyOf } from '../../lib/finance';
+import { BASE_CURRENCY, monthKeyOf, USD } from '../../lib/finance';
 import { dayLabel, toInputDate } from '../../lib/format';
 import { normalizeArabic } from '../../lib/parser';
 import { itemKey, summarizeItems } from '../../lib/items';
@@ -58,6 +58,16 @@ export function TransactionsPage() {
   const [query, setQuery] = useState('');
   /** مفتاح المخصص المختار، أو null لعرض كل العمليات */
   const [itemFilter, setItemFilter] = useState<string | null>(null);
+  /** العملة المختارة للتصفية، أو null لعرض كل العملات */
+  const [currencyFilter, setCurrencyFilter] = useState<string | null>(null);
+  /** العملات الموجودة في السجل: الليرة أولاً ثم الدولار ثم غيرهما */
+  const currencyOptions = useMemo(
+    () =>
+      [...new Set(transactions.map((t) => t.currency))].sort(
+        (a, b) => (a === BASE_CURRENCY ? 0 : a === USD ? 1 : 2) - (b === BASE_CURRENCY ? 0 : b === USD ? 1 : 2),
+      ),
+    [transactions],
+  );
   const fxRate = view.settings.fxRate;
 
   /** المخصصات من كل الأشهر، لتُعرض شرائح وإجماليات */
@@ -90,6 +100,7 @@ export function TransactionsPage() {
       const inScope = itemFilter ? inItem(tx, itemFilter) : monthKeyOf(tx.date) === month;
       if (!inScope) continue;
       if (!matchesFilter(tx, filter)) continue;
+      if (currencyFilter && tx.currency !== currencyFilter) continue;
       if (needle && !searchText(tx).includes(needle)) continue;
 
       const key = toInputDate(tx.date);
@@ -101,11 +112,16 @@ export function TransactionsPage() {
       group.items.push(tx);
     }
     return [...map.values()];
-  }, [transactions, month, filter, query, itemFilter, view.today]);
+  }, [transactions, month, filter, query, itemFilter, currencyFilter, view.today]);
 
   const count = groups.reduce((sum, g) => sum + g.items.length, 0);
-  const filtering = Boolean(query.trim()) || filter !== 'all';
-  const { income, expense, saved } = view.stats;
+  const filtering = Boolean(query.trim()) || filter !== 'all' || currencyFilter !== null;
+
+  /** مجموع كل عملة على حدة لبند واحد: الدخل أو المصاريف أو المدخرات. العملات الصفرية لا تظهر */
+  const summaryRows = (key: 'income' | 'expense' | 'saved') =>
+    view.breakdown
+      .filter((group) => group[key] !== 0)
+      .map((group) => ({ currency: group.currency, value: group[key] }));
 
   const toggleItem = (key: string) => setItemFilter((current) => (current === key ? null : key));
 
@@ -115,12 +131,12 @@ export function TransactionsPage() {
 
       <div className="grid gap-5 lg:grid-cols-12 lg:items-start">
         <aside className="grid gap-4 lg:sticky lg:top-6 lg:col-span-4">
-          <section aria-label="ملخص الشهر بالليرة السورية" className="grid gap-2">
-            <p className="text-xs font-medium text-subtle">ملخص الشهر بالليرة السورية</p>
+          <section aria-label="ملخص الشهر لكل عملة" className="grid gap-2">
+            <p className="text-xs font-medium text-subtle">ملخص الشهر، كل عملة على حدة</p>
             <div className="grid grid-cols-3 gap-2">
-              <SummaryTile label="الدخل" value={income} tone="text-income" />
-              <SummaryTile label="المصاريف" value={expense} tone="text-expense" />
-              <SummaryTile label="المدخرات" value={saved} tone="text-savings" />
+              <SummaryTile label="الدخل" rows={summaryRows('income')} tone="text-income" />
+              <SummaryTile label="المصاريف" rows={summaryRows('expense')} tone="text-expense" />
+              <SummaryTile label="المدخرات" rows={summaryRows('saved')} tone="text-savings" />
             </div>
           </section>
 
@@ -206,6 +222,25 @@ export function TransactionsPage() {
               ) : null}
             </label>
 
+            {currencyOptions.length > 1 ? (
+              <div role="group" aria-label="تصفية حسب العملة" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+                <button type="button" className="chip shrink-0" aria-pressed={currencyFilter === null} onClick={() => setCurrencyFilter(null)}>
+                  كل العملات
+                </button>
+                {currencyOptions.map((currency) => (
+                  <button
+                    key={currency}
+                    type="button"
+                    className="chip shrink-0"
+                    aria-pressed={currencyFilter === currency}
+                    onClick={() => setCurrencyFilter(currencyFilter === currency ? null : currency)}
+                  >
+                    {currency}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+
             {/* على الجوال تمرّر الشرائح أفقياً بدل أن تلتف على أكثر من سطر */}
             <div role="group" aria-label="تصفية العمليات" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
               {FILTERS.map((item) => (
@@ -267,13 +302,32 @@ export function TransactionsPage() {
   );
 }
 
-function SummaryTile({ label, value, tone }: { label: string; value: number; tone: string }) {
+/** خانة ملخص: سطر لكل عملة بقيمتها الأصلية، أو صفر بالليرة إن لم توجد عمليات */
+function SummaryTile({
+  label,
+  rows,
+  tone,
+}: {
+  label: string;
+  rows: ReadonlyArray<{ currency: string; value: number }>;
+  tone: string;
+}) {
   return (
     <div className="glass p-3">
       <p className="text-[0.7rem] font-medium text-subtle sm:text-xs">{label}</p>
-      <p className={`mt-1 truncate text-sm font-bold sm:text-base ${tone}`}>
-        <Money value={value} />
-      </p>
+      <div className="mt-1 grid gap-0.5">
+        {rows.length === 0 ? (
+          <p className={`truncate text-sm font-bold sm:text-base ${tone}`}>
+            <Money value={0} currency={BASE_CURRENCY} />
+          </p>
+        ) : (
+          rows.map((row) => (
+            <p key={row.currency} className={`truncate text-sm font-bold sm:text-base ${tone}`}>
+              <Money value={row.value} currency={row.currency} />
+            </p>
+          ))
+        )}
+      </div>
     </div>
   );
 }

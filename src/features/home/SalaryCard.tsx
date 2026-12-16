@@ -1,7 +1,7 @@
 import { Button, Card, CardHead, Money, ProgressBar } from '../../components/ui';
 import { toneForState } from '../../components/ui/tones';
 import { BASE_CURRENCY, formatMoney } from '../../lib/finance';
-import { shortDate } from '../../lib/format';
+import { monthLabel, shortDate } from '../../lib/format';
 import type { FinanceView } from '../../lib/view';
 import { useSheets } from '../sheets/SheetsProvider';
 
@@ -12,9 +12,11 @@ export function SalaryCard({ view }: { view: FinanceView }) {
 
   const hint = recorded
     ? 'مسجّل بالسعر الذي قُبض به فعلاً'
-    : salary.source === 'expected'
-      ? 'متوقع بسعر الإعدادات التقديري'
-      : 'لم يُسجَّل بعد لهذا الشهر';
+    : salary.source === 'carried'
+      ? `مُرحَّل من راتب ${monthLabel(salary.fromKey ?? view.month)}`
+      : salary.source === 'expected'
+        ? 'متوقع بسعر الإعدادات التقديري'
+        : 'لم يُسجَّل بعد لهذا الشهر';
 
   return (
     <Card>
@@ -36,7 +38,9 @@ export function SalaryCard({ view }: { view: FinanceView }) {
           <p className="mt-1 text-sm text-subtle">
             {recorded
               ? `${formatMoney(recorded.salaryUsd ?? 0)} دولار بسعر ${formatMoney(recorded.rate ?? 0)} ل.س · ${shortDate(recorded.date)}`
-              : `${formatMoney(settings.salaryUsd)} دولار × ${formatMoney(settings.fxRate)} ل.س (تقديري)`}
+              : salary.source === 'carried'
+                ? 'يبقى هذا الراتب حتى تسجّل راتب الشهر إن تغيّر'
+                : `${formatMoney(settings.salaryUsd)} دولار × ${formatMoney(settings.fxRate)} ل.س (تقديري)`}
           </p>
 
           <ul className="mt-5 grid gap-4">

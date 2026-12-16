@@ -40,6 +40,7 @@ export interface Debt {
   person: string;
   amount: number;
   currency: string;
+  /** قديم: لم يعد يُكتب للدين، والمعادل بالليرة يُحسب بسعر الإعدادات الحالي */
   rate: number | null;
   dueDate: Date | null;
   note: string;

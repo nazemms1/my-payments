@@ -4,7 +4,7 @@ import { useFinance } from '../../finance/FinanceProvider';
 import { MonthBar } from '../../components/layout/MonthBar';
 import { Card, CardHead, Money, ProgressBar } from '../../components/ui';
 import { cx } from '../../lib/cx';
-import { BASE_CURRENCY, compareValues, monthKeyOf, type AlertLevel, type Compare } from '../../lib/finance';
+import { BASE_CURRENCY, compareValues, monthKeyOf, type AlertLevel, type Compare, type CurrencyBreakdown } from '../../lib/finance';
 import { monthLabel } from '../../lib/format';
 import type { FinanceView } from '../../lib/view';
 import type { Transaction } from '../../types';
@@ -13,6 +13,8 @@ import { useOpenEntry } from '../sheets/useOpenEntry';
 import { TransactionRow } from '../transactions/TransactionRow';
 import { BudgetCard } from './BudgetCard';
 import { HeroCard } from './HeroCard';
+import { LedgerCard } from './LedgerCard';
+import { MonthStrip } from './MonthStrip';
 import { SalaryCard } from './SalaryCard';
 
 const ALERT_STYLE: Record<AlertLevel, string> = {
@@ -47,6 +49,13 @@ export function HomePage() {
         </div>
         <div className="lg:col-span-4">
           <AlertsCard view={view} />
+        </div>
+
+        <div className="lg:col-span-7">
+          <LedgerCard view={view} />
+        </div>
+        <div className="lg:col-span-5">
+          <MonthStrip view={view} />
         </div>
 
         <div className="lg:col-span-12">
@@ -126,38 +135,48 @@ function RecentCard({
   );
 }
 
-/** المصاريف مقسّمة حسب التصنيف، بنسبة كل تصنيف من إجمالي المصاريف */
+/** المصاريف مقسّمة حسب التصنيف، لكل عملة على حدة، بنسبة كل تصنيف من مصاريف تلك العملة */
 function CategoriesCard({ view }: { view: FinanceView }) {
+  const groups = view.breakdown.filter((group) => group.categories.length > 0);
   return (
     <Card>
-      <CardHead title="أكبر التصنيفات" hint="مصاريف الشهر حسب التصنيف" />
-      {view.stats.categories.length === 0 ? (
+      <CardHead title="أكبر التصنيفات" hint="مصاريف الشهر حسب التصنيف، لكل عملة على حدة" />
+      {groups.length === 0 ? (
         <p className="py-6 text-center text-sm text-subtle">لا توجد مصاريف في هذا الشهر بعد.</p>
       ) : (
-        <ul className="grid gap-4">
-          {view.stats.categories.slice(0, 6).map((category) => (
-            <li key={category.name} className="grid gap-1.5">
-              <div className="flex items-center justify-between gap-3 text-sm">
-                <span className="font-medium">{category.name}</span>
-                <Money value={category.amount} currency={BASE_CURRENCY} className="text-ink-2" />
-              </div>
-              <ProgressBar value={category.pct} tone="brand" label={category.name} />
-            </li>
+        <div className="grid gap-6">
+          {groups.map((group) => (
+            <div key={group.currency} className="grid gap-4">
+              <p className="text-sm font-semibold text-ink-2">{group.currency}</p>
+              <ul className="grid gap-4">
+                {group.categories.slice(0, 6).map((category) => (
+                  <li key={category.name} className="grid gap-1.5">
+                    <div className="flex items-center justify-between gap-3 text-sm">
+                      <span className="font-medium">{category.name}</span>
+                      <Money value={category.amount} currency={group.currency} className="text-ink-2" />
+                    </div>
+                    <ProgressBar value={category.pct} tone="brand" label={`${category.name} (${group.currency})`} />
+                  </li>
+                ))}
+              </ul>
+            </div>
           ))}
-        </ul>
+        </div>
       )}
     </Card>
   );
 }
 
-/** أربعة أرقام للشهر مع مقارنتها بالشهر السابق */
+/**
+ * أربعة أرقام للشهر، وكل رقم يظهر لكل عملة على حدة مع مقارنته بالشهر السابق لتلك العملة،
+ * فلا يُجمع الدولار مع الليرة في رقم واحد.
+ */
 function KpiRow({ view }: { view: FinanceView }) {
-  const { stats, prevStats } = view;
-  const cells: Array<{ label: string; value: number; delta: Compare; goodWhenUp: boolean; tone: string }> = [
-    { label: 'الدخل', value: stats.income, delta: compareValues(stats.income, prevStats.income), goodWhenUp: true, tone: 'text-income' },
-    { label: 'المصاريف', value: stats.expense, delta: compareValues(stats.expense, prevStats.expense), goodWhenUp: false, tone: 'text-expense' },
-    { label: 'المدخرات', value: stats.saved, delta: compareValues(stats.saved, prevStats.saved), goodWhenUp: true, tone: 'text-savings' },
-    { label: 'المتبقي', value: stats.remaining, delta: compareValues(stats.remaining, prevStats.remaining), goodWhenUp: true, tone: 'text-lent' },
+  const cells: Array<{ label: string; pick: (group: CurrencyBreakdown) => number; goodWhenUp: boolean; tone: string }> = [
+    { label: 'الدخل', pick: (group) => group.income, goodWhenUp: true, tone: 'text-income' },
+    { label: 'المصاريف', pick: (group) => group.expense, goodWhenUp: false, tone: 'text-expense' },
+    { label: 'المدخرات', pick: (group) => group.saved, goodWhenUp: true, tone: 'text-savings' },
+    { label: 'المتبقي', pick: (group) => group.remaining, goodWhenUp: true, tone: 'text-lent' },
   ];
 
   return (
@@ -165,11 +184,28 @@ function KpiRow({ view }: { view: FinanceView }) {
       {cells.map((cell) => (
         <div key={cell.label} className="glass p-4">
           <p className="text-xs font-medium text-subtle">{cell.label}</p>
-          <p className={cx('mt-1.5 text-xl font-bold sm:text-2xl', cell.tone)}>
-            <Money value={cell.value} />
-          </p>
-          <div className="mt-2">
-            <Delta cmp={cell.delta} goodWhenUp={cell.goodWhenUp} />
+          <div className="mt-1.5 grid gap-3">
+            {view.breakdown.length === 0 ? (
+              <p className={cx('text-xl font-bold sm:text-2xl', cell.tone)}>
+                <Money value={0} currency={BASE_CURRENCY} />
+              </p>
+            ) : (
+              view.breakdown.map((group) => {
+                const previous = view.prevBreakdown.find((prev) => prev.currency === group.currency);
+                const current = cell.pick(group);
+                const delta = compareValues(current, previous ? cell.pick(previous) : 0);
+                return (
+                  <div key={group.currency}>
+                    <p className={cx('text-xl font-bold sm:text-2xl', cell.tone)}>
+                      <Money value={current} currency={group.currency} />
+                    </p>
+                    <div className="mt-1">
+                      <Delta cmp={delta} goodWhenUp={cell.goodWhenUp} />
+                    </div>
+                  </div>
+                );
+              })
+            )}
           </div>
         </div>
       ))}

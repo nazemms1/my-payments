@@ -1,4 +1,5 @@
-import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { useState } from 'react';
+import { Bar, CartesianGrid, Cell, ComposedChart, Legend, Line, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { MonthBar } from '../../components/layout/MonthBar';
 import { Card, CardHead, Money, ProgressBar, StatusPill } from '../../components/ui';
 import { toneForState } from '../../components/ui/tones';
@@ -8,13 +9,15 @@ import {
   adviceFor,
   compareCategories,
   formatMoney,
+  isActiveLedger,
   toBase,
   type AlertLevel,
   type CategoryTotal,
   type ItemState,
-  type TrendPoint,
 } from '../../lib/finance';
-import type { FinanceView } from '../../lib/view';
+import { monthLabel } from '../../lib/format';
+import type { CurrencyHistory, FinanceView } from '../../lib/view';
+import type { Transaction } from '../../types';
 
 const PALETTE = ['#34d399', '#38bdf8', '#fbbf24', '#fb923c', '#fb7185', '#a7f3d0', '#7dd3fc', '#fde68a'];
 const AXIS = { fill: '#92bcac', fontSize: 12 };
@@ -43,7 +46,10 @@ const ALERT_STYLE: Record<AlertLevel, string> = {
 
 /** الإحصاءات: بنود الخطة، والتوزيع، والتصنيفات، والاتجاه، والمقارنة بالشهر السابق، والمقتنيات */
 export function StatsPage() {
-  const { view } = useFinance();
+  const { view, transactions } = useFinance();
+  /** العملة المعروضة في متابعة الأشهر والمقارنة. الليرة افتراضياً */
+  const [currency, setCurrency] = useState<string>(BASE_CURRENCY);
+  const selected = view.history.find((item) => item.currency === currency) ?? view.history[0];
 
   return (
     <div className="grid gap-5">
@@ -84,18 +90,33 @@ export function StatsPage() {
       </div>
 
       <Card>
-        <CardHead title="المصاريف حسب التصنيف" hint="أكبر ثمانية تصنيفات" />
-        <CategoryDonut categories={view.stats.categories} />
+        <CardHead title="المصاريف حسب التصنيف" hint="أكبر ثمانية تصنيفات، لكل عملة على حدة" />
+        {view.breakdown.filter((group) => group.categories.length > 0).length === 0 ? (
+          <p className="py-10 text-center text-sm text-subtle">لا توجد مصاريف في هذا الشهر بعد.</p>
+        ) : (
+          <div className="grid gap-8">
+            {view.breakdown
+              .filter((group) => group.categories.length > 0)
+              .map((group) => (
+                <div key={group.currency} className="grid gap-4">
+                  <p className="text-sm font-semibold text-ink-2">{group.currency}</p>
+                  <CategoryDonut categories={group.categories} currency={group.currency} />
+                </div>
+              ))}
+          </div>
+        )}
+      </Card>
+
+      <CurrencyPicker options={view.history.map((item) => item.currency)} value={currency} onChange={setCurrency} />
+
+      <Card>
+        <CardHead title="متابعة الأشهر" hint="الدخل والمصاريف والمدخرات، والمتبقي بنهاية كل شهر يُرحَّل إلى الذي بعده" />
+        {selected ? <HistorySection history={selected} /> : null}
       </Card>
 
       <Card>
-        <CardHead title="آخر ستة أشهر" hint="الدخل والمصاريف والمدخرات لكل شهر" />
-        <TrendChart trend={view.trend} />
-      </Card>
-
-      <Card>
-        <CardHead title="مقارنة بالشهر السابق" hint="أكبر التصنيفات وفرق كل واحد" />
-        <CompareTable view={view} />
+        <CardHead title="مقارنة بالشهر السابق" hint={`أكبر التصنيفات وفرق كل واحد بـ${currency}`} />
+        <CompareTable transactions={transactions} currency={currency} month={view.month} prevKey={view.prevKey} />
       </Card>
 
       <Card>
@@ -186,7 +207,8 @@ function AllocationBar({ view }: { view: FinanceView }) {
   );
 }
 
-function CategoryDonut({ categories }: { categories: CategoryTotal[] }) {
+/** توزيع مصاريف عملة واحدة على تصنيفاتها، بقيمها بتلك العملة */
+function CategoryDonut({ categories, currency }: { categories: CategoryTotal[]; currency: string }) {
   const top = categories.slice(0, 8);
   if (top.length === 0) return <p className="py-10 text-center text-sm text-subtle">لا توجد مصاريف في هذا الشهر بعد.</p>;
 
@@ -211,13 +233,15 @@ function CategoryDonut({ categories }: { categories: CategoryTotal[] }) {
                 <Cell key={c.name} fill={PALETTE[i % PALETTE.length]} />
               ))}
             </Pie>
-            <Tooltip formatter={(value) => `${formatMoney(Number(value))} ل.س`} contentStyle={TOOLTIP_STYLE} />
+            <Tooltip formatter={(value) => `${formatMoney(Number(value))} ${currency}`} contentStyle={TOOLTIP_STYLE} />
           </PieChart>
         </ResponsiveContainer>
         <div className="pointer-events-none absolute inset-0 grid place-items-center text-center">
           <div>
             <p className="text-xs text-subtle">الإجمالي</p>
-            <p className="num text-lg font-bold">{formatMoney(total)}</p>
+            <p className="num text-lg font-bold">
+              {formatMoney(total)} <small className="text-[0.72em] font-medium text-muted">{currency}</small>
+            </p>
           </div>
         </div>
       </div>
@@ -244,46 +268,108 @@ function shortMonth(key: string): string {
   return new Intl.DateTimeFormat('ar', { month: 'short' }).format(new Date(y, m - 1, 1));
 }
 
-function TrendChart({ trend }: { trend: TrendPoint[] }) {
-  const data = trend.map((p) => ({
-    name: shortMonth(p.key),
-    income: p.income,
-    expense: p.expense,
-    saved: p.saved,
-  }));
-  const hasData = trend.some((p) => p.income > 0 || p.expense > 0 || p.saved > 0);
-  if (!hasData) return <p className="py-10 text-center text-sm text-subtle">لا توجد بيانات كافية بعد.</p>;
-
+/** اختيار العملة، ويظهر فقط إن وُجدت أكثر من عملة */
+function CurrencyPicker({ options, value, onChange }: { options: string[]; value: string; onChange: (currency: string) => void }) {
+  if (options.length < 2) return null;
   return (
-    <div className="h-72">
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-          <CartesianGrid stroke="rgba(255,255,255,0.08)" vertical={false} />
-          <XAxis dataKey="name" tick={AXIS} axisLine={false} tickLine={false} />
-          <YAxis
-            tick={AXIS}
-            axisLine={false}
-            tickLine={false}
-            width={64}
-            tickFormatter={(v) => new Intl.NumberFormat('en', { notation: 'compact' }).format(Number(v))}
-          />
-          <Tooltip
-            formatter={(value) => `${formatMoney(Number(value))} ل.س`}
-            contentStyle={TOOLTIP_STYLE}
-            cursor={{ fill: 'rgba(255,255,255,0.04)' }}
-          />
-          <Legend wrapperStyle={{ color: '#c3e6da', fontSize: 12 }} />
-          <Bar dataKey="income" name="الدخل" fill="#34d399" radius={[6, 6, 0, 0]} />
-          <Bar dataKey="expense" name="المصاريف" fill="#fb7185" radius={[6, 6, 0, 0]} />
-          <Bar dataKey="saved" name="المدخرات" fill="#fbbf24" radius={[6, 6, 0, 0]} />
-        </BarChart>
-      </ResponsiveContainer>
+    <div role="group" aria-label="اختيار العملة" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+      {options.map((currency) => (
+        <button key={currency} type="button" className="chip shrink-0" aria-pressed={currency === value} onClick={() => onChange(currency)}>
+          {currency}
+        </button>
+      ))}
     </div>
   );
 }
 
-function CompareTable({ view }: { view: FinanceView }) {
-  const rows = compareCategories(view.baseTxs, view.month, view.prevKey, BASE_CURRENCY, 8);
+/** متابعة عملة عبر اثني عشر شهراً: رسم للحركة مع خط الرصيد، وجدول يُظهر المرحّل والمتبقي لكل شهر */
+function HistorySection({ history }: { history: CurrencyHistory }) {
+  const { currency, months } = history;
+  const data = months.map((ledger) => ({
+    name: shortMonth(ledger.key),
+    income: ledger.income,
+    expense: ledger.expense,
+    saved: ledger.savingsIn - ledger.savingsOut,
+    closing: ledger.closing,
+  }));
+  const hasData = months.some(isActiveLedger);
+  if (!hasData) return <p className="py-10 text-center text-sm text-subtle">لا توجد بيانات كافية بعد.</p>;
+
+  return (
+    <div className="grid gap-6">
+      <p className="text-xs text-subtle">كل الأرقام بـ{currency}، ولا تُدمج مع عملة أخرى.</p>
+
+      <div className="h-72">
+        <ResponsiveContainer width="100%" height="100%">
+          <ComposedChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+            <CartesianGrid stroke="rgba(255,255,255,0.08)" vertical={false} />
+            <XAxis dataKey="name" tick={AXIS} axisLine={false} tickLine={false} />
+            <YAxis
+              tick={AXIS}
+              axisLine={false}
+              tickLine={false}
+              width={64}
+              tickFormatter={(v) => new Intl.NumberFormat('en', { notation: 'compact' }).format(Number(v))}
+            />
+            <Tooltip
+              formatter={(value) => `${formatMoney(Number(value))} ${currency}`}
+              contentStyle={TOOLTIP_STYLE}
+              cursor={{ fill: 'rgba(255,255,255,0.04)' }}
+            />
+            <Legend wrapperStyle={{ color: '#c3e6da', fontSize: 12 }} />
+            <Bar dataKey="income" name="الدخل" fill="#34d399" radius={[6, 6, 0, 0]} />
+            <Bar dataKey="expense" name="المصاريف" fill="#fb7185" radius={[6, 6, 0, 0]} />
+            <Bar dataKey="saved" name="المدخرات" fill="#fbbf24" radius={[6, 6, 0, 0]} />
+            <Line dataKey="closing" name="المتبقي بنهاية الشهر" type="monotone" stroke="#7dd3fc" strokeWidth={2.5} dot={{ r: 3 }} />
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[40rem] text-sm">
+          <thead>
+            <tr className="text-xs text-subtle">
+              <th scope="col" className="pb-2 text-start font-medium">الشهر</th>
+              <th scope="col" className="pb-2 text-end font-medium">المرحّل</th>
+              <th scope="col" className="pb-2 text-end font-medium">الدخل</th>
+              <th scope="col" className="pb-2 text-end font-medium">المصاريف</th>
+              <th scope="col" className="pb-2 text-end font-medium">المدخرات</th>
+              <th scope="col" className="pb-2 text-end font-medium">المتبقي بنهايته</th>
+            </tr>
+          </thead>
+          <tbody>
+            {[...months].reverse().map((ledger) => (
+              <tr key={ledger.key} className="border-t border-white/8">
+                <td className="py-2.5 font-medium">{monthLabel(ledger.key)}</td>
+                <td className="num py-2.5 text-end text-ink-2">{formatMoney(ledger.opening)}</td>
+                <td className="num py-2.5 text-end text-income">{formatMoney(ledger.income)}</td>
+                <td className="num py-2.5 text-end text-expense">{formatMoney(ledger.expense)}</td>
+                <td className="num py-2.5 text-end text-savings">{formatMoney(ledger.savingsIn - ledger.savingsOut)}</td>
+                <td className={`num py-2.5 text-end font-semibold ${ledger.closing < 0 ? 'text-over' : 'text-brand-200'}`}>
+                  {formatMoney(ledger.closing)}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+/** مقارنة تصنيفات المصاريف بين الشهر وسابقه، بعملة واحدة وبقيمها الأصلية */
+function CompareTable({
+  transactions,
+  currency,
+  month,
+  prevKey,
+}: {
+  transactions: Transaction[];
+  currency: string;
+  month: string;
+  prevKey: string;
+}) {
+  const rows = compareCategories(transactions, month, prevKey, currency, 8);
   if (rows.length === 0) return <p className="py-8 text-center text-sm text-subtle">لا توجد مصاريف للمقارنة.</p>;
 
   return (

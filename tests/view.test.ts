@@ -116,16 +116,27 @@ test('الديون: المتبقي بعد السدادات، والدين الم
   const a = view.debts.find((d) => d.id === 'a');
   assert.ok(a);
   assert.equal(a.remaining, 600);
-  assert.equal(a.remainingBase, 90_000);
+  // المتبقي 600 دولار يُقيَّم بسعر الإعدادات 159، لا بالسعر القديم المحفوظ 150
+  assert.equal(a.remainingBase, 600 * 159);
 
   const totals = debtTotals(view.debts);
-  assert.equal(totals.owedToMe, 90_000);
+  assert.equal(totals.owedToMe, 600 * 159);
   assert.equal(totals.iOwe, 50_000);
-  assert.equal(totals.net, 40_000);
+  assert.equal(totals.net, 600 * 159 - 50_000);
 });
 
 test('الدين لا يدخل الدخل ولا المصروف في إحصاءات الشهر', () => {
   const txs = [tx({ id: 'd1', type: 'expense', amount: 9_000, isDebt: true, debtId: 'x', debtRole: 'open' })];
   const view = selectFinanceView({ transactions: txs, debts: [], plan: plan(), month: DEC, today: TODAY });
   assert.equal(view.stats.expense, 0);
+});
+
+test('دين الدولار يبقى بعملته: السعر المحفوظ القديم لا يُستخدم، والمعادل بسعر الإعدادات الحالي', () => {
+  const debts = [debt({ id: 'u', direction: 'borrowed', amount: 80, currency: USD, rate: 150 })];
+  const view = selectFinanceView({ transactions: [], debts, plan: plan(), month: DEC, today: TODAY });
+  const u = view.debts[0];
+  assert.equal(u.amount, 80);
+  assert.equal(u.currency, USD);
+  assert.equal(u.amountBase, 80 * 159);
+  assert.equal(u.remainingBase, 80 * 159);
 });

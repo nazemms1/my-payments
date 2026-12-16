@@ -5,34 +5,45 @@ import {
   FX_DEFAULT,
   allocation,
   budgetPlan,
+  cashLedger,
   computeAlerts,
+  currenciesIn,
+  currencyBreakdown,
   debtProgress,
+  holdingsOf,
   holdingsValue,
+  isActiveLedger,
   monthKeyOf,
   monthPlan,
   monthStats,
-  monthlyTrend,
   planUsage,
   remainingBase,
   salaryBasis,
-  holdingsOf,
   shiftMonth,
   toBase,
   toBaseTransactions,
-  walletBalance,
   type Alert,
   type Allocation,
   type BudgetPlan,
+  type CashLedger,
+  type CurrencyBreakdown,
   type MonthPlan,
   type MonthStats,
   type PlanUsage,
   type SalaryBasis,
-  type TrendPoint,
 } from './finance';
 import type { Debt, PlanSettings, Transaction } from '../types';
 
 export const WARN_PCT = 75;
 export const DANGER_PCT = 90;
+/** عدد الأشهر التي تُحفظ سجلاتها لمتابعة الترحيل عبر الزمن */
+export const HISTORY_MONTHS = 12;
+
+/** كشف عملة واحدة عبر آخر اثني عشر شهراً، من الأقدم إلى الأحدث */
+export interface CurrencyHistory {
+  currency: string;
+  months: CashLedger[];
+}
 
 /** الإعدادات بعد دمج القيم الافتراضية وقيم المحفوظات القديمة */
 export interface EffectiveSettings {
@@ -75,7 +86,17 @@ export interface FinanceView {
   skipped: number;
   stats: MonthStats;
   prevStats: MonthStats;
-  trend: TrendPoint[];
+  /** الشهر لكل عملة على حدة بقيمها الأصلية، ولا يُحوَّل ولا يُدمج */
+  breakdown: CurrencyBreakdown[];
+  /** تفصيل الشهر السابق لكل عملة، للمقارنة */
+  prevBreakdown: CurrencyBreakdown[];
+  /** كشف الشهر لكل عملة نشطة، والليرة أولاً. كل كشف يبدأ بالمرحّل ويُرحَّل متبقيه للشهر التالي */
+  ledgers: CashLedger[];
+  /** آخر اثني عشر شهراً لكل عملة نشطة، لمتابعة الترحيل عبر الأشهر */
+  history: CurrencyHistory[];
+  /** مفاتيح الأشهر الاثني عشر لـ history، من الأقدم إلى الأحدث */
+  historyKeys: string[];
+  /** رصيد الليرة السورية بنهاية الشهر، بلا تحويل للدولار، ويُستخدم للاحتياطي */
   wallet: number;
   salary: SalaryBasis;
   recordedSalary: Transaction | null;
@@ -108,7 +129,15 @@ export function selectFinanceView({ transactions, debts, plan, legacyReserve = 0
   const stats = monthStats(baseTxs, month, BASE_CURRENCY);
   const prevKey = shiftMonth(month, -1);
   const prevStats = monthStats(baseTxs, prevKey, BASE_CURRENCY);
-  const trend = monthlyTrend(baseTxs, month, BASE_CURRENCY, 6);
+  // التفصيل من العمليات الأصلية لا المحوّلة، حتى يبقى الدولار دولاراً والليرة ليرة
+  const breakdown = currencyBreakdown(transactions, month);
+  const prevBreakdown = currencyBreakdown(transactions, prevKey);
+  // الكشف النقدي من العمليات الأصلية لكل عملة، فلا يُحوَّل الدولار إلى الليرة ولا يُدمج معها
+  const historyKeys = Array.from({ length: HISTORY_MONTHS }, (_, i) => shiftMonth(month, i - (HISTORY_MONTHS - 1)));
+  const history: CurrencyHistory[] = currenciesIn(transactions)
+    .map((currency) => ({ currency, months: historyKeys.map((key) => cashLedger(transactions, key, currency)) }))
+    .filter((item) => item.currency === BASE_CURRENCY || item.months.some(isActiveLedger));
+  const ledgers = history.map((item) => item.months[item.months.length - 1]);
 
   const salary = salaryBasis({
     txs: transactions,
@@ -122,13 +151,13 @@ export function selectFinanceView({ transactions, debts, plan, legacyReserve = 0
   const budget = salary.amount > 0 ? bPlan.spendAmount : 0;
   const mPlan = monthPlan({ key: month, today, spent: stats.expense, budget });
   const usage = planUsage({ plan: bPlan, stats });
-  const wallet = walletBalance(baseTxs, BASE_CURRENCY);
+  const wallet = ledgers.find((ledger) => ledger.currency === BASE_CURRENCY)?.closing ?? 0;
 
   const debtViews: DebtView[] = debts.map((d) => {
     const progress = debtProgress(d, transactions, today);
     return {
       ...progress,
-      amountBase: toBase(progress.amount, progress.currency, progress.rate || settings.fxRate) ?? 0,
+      amountBase: toBase(progress.amount, progress.currency, settings.fxRate) ?? 0,
       remainingBase: remainingBase(progress, settings.fxRate),
     };
   });
@@ -171,7 +200,11 @@ export function selectFinanceView({ transactions, debts, plan, legacyReserve = 0
     skipped,
     stats,
     prevStats,
-    trend,
+    breakdown,
+    prevBreakdown,
+    ledgers,
+    history,
+    historyKeys,
     wallet,
     salary,
     recordedSalary,

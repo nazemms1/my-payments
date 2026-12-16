@@ -27,7 +27,6 @@ export function DebtSheet({ editing, onClose }: { editing: Debt | null; onClose:
   const [person, setPerson] = useState(editing?.person ?? '');
   const [amount, setAmount] = useState(editing ? String(editing.amount) : '');
   const [currency, setCurrency] = useState(editing?.currency ?? BASE_CURRENCY);
-  const [rate, setRate] = useState(String(editing?.rate ?? view.settings.fxRate));
   const [due, setDue] = useState(editing?.dueDate ? toInputDate(editing.dueDate) : '');
   const [note, setNote] = useState(editing?.note ?? '');
   const [moveCash, setMoveCash] = useState(Boolean(openCash));
@@ -40,14 +39,11 @@ export function DebtSheet({ editing, onClose }: { editing: Debt | null; onClose:
     if (!person.trim()) return toast('اكتب اسم الشخص', 'error');
     if (!(value > 0)) return toast('أدخل مبلغاً أكبر من صفر', 'error');
     if (!cur) return toast('أدخل العملة', 'error');
-    if (cur === USD && !(Number(rate) > 0)) return toast('أدخل سعر الصرف', 'error');
-
     const input: DebtInput = {
       direction,
       person: person.trim(),
       amount: value,
       currency: cur,
-      rate: cur === USD ? Number(rate) : null,
       dueDate: due ? fromInputDate(due) : null,
       note: note.trim(),
     };
@@ -146,18 +142,10 @@ export function DebtSheet({ editing, onClose }: { editing: Debt | null; onClose:
         </div>
 
         {isUsd ? (
-          <Field label="سعر الصرف (ل.س لكل دولار)" htmlFor="debt-rate" hint="يُحفظ مع الدين، وتُحسب به السدادات">
-            <input
-              id="debt-rate"
-              type="number"
-              inputMode="decimal"
-              step="any"
-              min="0"
-              value={rate}
-              onChange={(event) => setRate(event.target.value)}
-              className={`${inputClass} num`}
-            />
-          </Field>
+          <p className="-mt-2 text-xs leading-relaxed text-subtle">
+            يُحفظ المبلغ بالدولار كما هو، ولا يحتاج سعر صرف. معادله بالليرة تقدير بسعر الإعدادات الحالي ({view.settings.fxRate} ل.س
+            لكل دولار) ويتغير معه فقط.
+          </p>
         ) : null}
 
         <div className="grid gap-4 sm:grid-cols-2">
