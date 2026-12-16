@@ -14,7 +14,7 @@ service cloud.firestore {
           'note', 'date', 'createdAt', 'isDebt', 'debtId', 'debtRole', 'isSalary', 'salaryUsd',
           'pocket', 'direction', 'item'
         ])
-        && data.type in ['income', 'expense', 'savings']
+        && data.type in ['income', 'expense', 'savings', 'exchange', 'adjustment']
         && data.get('pocket', 'cash') in ['cash', 'savings']
         && data.get('direction', 'deposit') in ['deposit', 'withdraw']
         && (data.get('item', null) == null || (data.get('item', null) is string && data.get('item', null).size() <= 60))

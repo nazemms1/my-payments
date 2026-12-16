@@ -98,8 +98,6 @@ const BUY_WORDS = ['شريت', 'اشتريت', 'شراء', 'اشتري'];
 const CONVERT_WORDS = ['حولت', 'تحويل', 'صرفت', 'بدلت'];
 const GOLD_WORDS = ['ذهب', 'جرام', 'سبيكة'];
 const SALARY_WORDS = ['راتب', 'راتبي', 'معاش', 'معاشي'];
-const CONVERSION_CATEGORY_WORDS = ['تصريف', 'عملة', 'عملات', 'صرف'];
-const FOREIGN_CURRENCIES = ['دولار'];
 
 const EXPENSE_CATEGORIES: ReadonlyArray<readonly [string, readonly string[]]> = [
   ['طعام ومطاعم', ['اكل', 'طعام', 'مطعم', 'مطاعم', 'بقالة', 'سوبرماركت', 'قهوة', 'كافيه', 'غداء', 'عشاء', 'فطور', 'وجبة', 'شاورما', 'بيتزا', 'مخبز', 'خضار', 'فواكه', 'مشروبات', 'خبز', 'فرن', 'فلافل', 'سندويشة', 'سندويش', 'بوظة', 'حلويات', 'عصير', 'ماركت']],
@@ -118,7 +116,9 @@ const EXPENSE_CATEGORIES: ReadonlyArray<readonly [string, readonly string[]]> = 
 export const CATEGORIES: Record<TxType, string[]> = {
   expense: [...EXPENSE_CATEGORIES.map(([name]) => name), 'أخرى'],
   income: ['راتب', 'دخل إضافي', 'أخرى'],
-  savings: ['ادخار عام', 'عملات', 'ذهب', 'أخرى'],
+  savings: ['ادخار عام', 'ذهب', 'أخرى'],
+  exchange: ['تصريف عملة'],
+  adjustment: ['تسوية الرصيد'],
 };
 
 // التصنيف بعد تغيير نوع العملية يدوياً: يبقى إن كان مناسباً للنوع الجديد، وإلا يصبح «أخرى»
@@ -268,18 +268,21 @@ function findNumberGroups(tokens: string[]): NumberGroup[] {
 function detectType(norms: readonly string[], currencyCount: number): TxType {
   if (hasAny(norms, SAVINGS_WORDS)) return 'savings';
   if (hasAny(norms, INCOME_WORDS)) return 'income';
-  if (hasAny(norms, BUY_WORDS) && (currencyCount > 0 || hasAny(norms, GOLD_WORDS))) return 'savings';
-  if (hasAny(norms, CONVERT_WORDS) && currencyCount >= 2) return 'savings';
+  if (hasAny(norms, BUY_WORDS) && (currencyCount > 0 || hasAny(norms, GOLD_WORDS))) {
+    // شراء عملة بعملة أخرى تصريف، وشراء الذهب أو غيره من الأصول ادخار
+    if (hasAny(norms, GOLD_WORDS)) return 'savings';
+    return currencyCount >= 2 ? 'exchange' : 'savings';
+  }
+  if (hasAny(norms, CONVERT_WORDS) && currencyCount >= 2) return 'exchange';
   return 'expense';
 }
 
-function pickCategory(type: TxType, norms: readonly string[], currencyLabels: readonly string[]): string {
+function pickCategory(type: TxType, norms: readonly string[]): string {
   if (type === 'income') return hasAny(norms, SALARY_WORDS) ? 'راتب' : 'دخل إضافي';
+  if (type === 'exchange') return 'تصريف عملة';
 
   if (type === 'savings') {
     if (hasAny(norms, GOLD_WORDS)) return 'ذهب';
-    const foreign = currencyLabels.some((c) => FOREIGN_CURRENCIES.includes(c));
-    if (currencyLabels.length >= 2 || foreign || hasAny(norms, CONVERSION_CATEGORY_WORDS)) return 'عملات';
     return 'ادخار عام';
   }
 
@@ -339,7 +342,8 @@ export function parseTransaction(input: unknown): ParsedTransaction {
   let toAmount: number | null = null;
   let toCurrency: string | null = null;
 
-  if (type === 'savings') {
+  // التصريف يُحلَّل كالتحويل: ما دفعته أولاً وما استلمته ثانياً
+  if (type === 'savings' || type === 'exchange') {
     if (buy) {
       // "شريت <الشيء> بـ <السعر>": الرقم الأول هو ما اشتريته، والأخير هو ما دفعته
       if (nums.length >= 2) {
@@ -372,7 +376,7 @@ export function parseTransaction(input: unknown): ParsedTransaction {
     currency,
     toAmount,
     toCurrency,
-    category: pickCategory(type, norms, currencies),
+    category: pickCategory(type, norms),
     note,
     raw,
   };

@@ -5,7 +5,7 @@ import { Button, Field, IconButton, Money, Segmented, Sheet, invalidClass, useTo
 import { useFinance } from '../../finance/FinanceProvider';
 import { createTransaction, deleteTransaction, updateTransaction } from '../../data/repository';
 import { dataErrorMessage } from '../../lib/errors';
-import { BASE_CURRENCY, USD, monthKeyOf } from '../../lib/finance';
+import { BASE_CURRENCY, USD, exchangeRate, monthKeyOf, walletBalance } from '../../lib/finance';
 import { defaultDateFor, fromInputDate, toInputDate } from '../../lib/format';
 import { cx } from '../../lib/cx';
 import { CATEGORIES, categoryForType, parseTransaction } from '../../lib/parser';
@@ -27,13 +27,30 @@ import { CurrencyPicker } from './CurrencyPicker';
 const TYPE_OPTIONS: ReadonlyArray<{ value: TxType; label: string }> = [
   { value: 'expense', label: 'مصروف' },
   { value: 'income', label: 'دخل' },
-  { value: 'savings', label: 'تحويل' },
+  { value: 'exchange', label: 'صرف عملة' },
+  { value: 'savings', label: 'مدخرات' },
 ];
 
 const DIRECTION_OPTIONS: ReadonlyArray<{ value: SavingsDirection; label: string }> = [
   { value: 'deposit', label: 'إلى المدخرات' },
   { value: 'withdraw', label: 'إلى المحفظة' },
 ];
+
+const ADJUSTMENT_OPTIONS: ReadonlyArray<{ value: SavingsDirection; label: string }> = [
+  { value: 'deposit', label: 'زيادة في الرصيد' },
+  { value: 'withdraw', label: 'نقص من الرصيد' },
+];
+
+/** شرح كل نوع بلغة بسيطة، لأن الفرق بين المدخرات والصرف ليس واضحاً من الحقول وحدها */
+const MODE_NOTES = {
+  exchange:
+    'صرف عملة: يخرج المبلغ من محفظة العملة التي تدفعها، ويدخل المستلم إلى محفظة العملة الأخرى. لا يُحسب دخلاً ولا مصروفاً، ولا يمسّ المدخرات.',
+  deposit:
+    'إيداع في المدخرات: يخرج المبلغ من محفظتك ويُحفظ في المدخرات بعملته. المدخرات ليست في يدك للإنفاق، وتعود إلى المحفظة بالسحب، أو تُنفق منها إن اخترتها كمصدر.',
+  withdraw: 'سحب من المدخرات: يعود المبلغ من المدخرات إلى محفظتك. المستلم بالليرة يُضاف إلى محفظة الليرة.',
+  adjustment:
+    'تسوية الرصيد: تُسجَّل الفرق بين ما تملكه فعلاً وما تُظهره المحفظة، فيطابقها. لا تُحسب دخلاً ولا مصروفاً.',
+} as const;
 
 const POCKET_OPTIONS: ReadonlyArray<{ value: Pocket; label: string }> = [
   { value: 'cash', label: 'من المحفظة' },
@@ -145,7 +162,7 @@ export function TransactionSheet({ editing, initialType, initialItem, onClose }:
   const changeType = (type: TxType) =>
     setValues((prev) => ({ ...prev, type, category: categoryForType(type, prev.category) }));
 
-  const swapSavings = () => {
+  const swapAmounts = () => {
     setValues((prev) => ({
       ...prev,
       amount: prev.toAmount,
@@ -159,17 +176,45 @@ export function TransactionSheet({ editing, initialType, initialItem, onClose }:
   const isUsd = values.currency.trim() === USD;
   const isSavings = values.type === 'savings';
   const isExpense = values.type === 'expense';
+  const isExchange = values.type === 'exchange';
+  const isAdjustment = values.type === 'adjustment';
   const isWithdraw = isSavings && values.direction === 'withdraw';
   const fromSavings = isExpense && values.pocket === 'savings';
   const currency = values.currency.trim();
   /** المتاح في المدخرات بعملة المبلغ، ويُعرض حين يكون المال خارجاً منها */
   const available = view.holdings[currency] ?? 0;
+  /** المتاح في المحفظة بعملة المبلغ، دون هذه العملة نفسها إن كانت تُعدَّل */
+  const cashAvailable = walletBalance(
+    transactions.filter((t) => t.id !== target?.id),
+    currency,
+  );
   const amountValue = Number(values.amount) || 0;
   const overAvailable = (isWithdraw || fromSavings) && amountValue > available + 0.005;
-  const baseValue = isUsd ? baseHint(values.amount, values.currency, values.rate) : null;
+  const overCash = isExchange && amountValue > cashAvailable + 0.005;
+  const baseValue = isUsd && !isExchange && !isAdjustment ? baseHint(values.amount, values.currency, values.rate) : null;
   /** سعر البيع الضمني للسحب بالدولار: المستلم بالليرة مقسوماً على المبلغ */
   const impliedRate =
     isWithdraw && isUsd && amountValue > 0 && Number(values.toAmount) > 0 ? Number(values.toAmount) / amountValue : null;
+  /** سعر التصريف الضمني من المبلغين: سعر الدولار بالليرة إن كان الزوج كذلك، وإلا نسبة المبلغين */
+  const exchangeTo = Number(values.toAmount) || 0;
+  const exchangeHint = (() => {
+    if (!isExchange || !(amountValue > 0) || !(exchangeTo > 0)) return null;
+    const price = exchangeRate(amountValue, currency, exchangeTo, values.toCurrency.trim());
+    if (price !== null) {
+      return (
+        <span>
+          سعر الدولار الضمني <span className="num">{price.toLocaleString('en-US', { maximumFractionDigits: 2 })}</span> ل.س
+        </span>
+      );
+    }
+    return (
+      <span>
+        1 {currency} = <span className="num">{(exchangeTo / amountValue).toLocaleString('en-US', { maximumFractionDigits: 4 })}</span>{' '}
+        {values.toCurrency.trim()}
+      </span>
+    );
+  })();
+  const mode = isExchange ? 'exchange' : isWithdraw ? 'withdraw' : isSavings ? 'deposit' : isAdjustment ? 'adjustment' : null;
 
   const focusField = (field: TransactionField) => document.getElementById(FIELD_IDS[field])?.focus();
 
@@ -358,7 +403,22 @@ export function TransactionSheet({ editing, initialType, initialItem, onClose }:
           />
         ) : null}
 
-        <Field label={isWithdraw ? 'المبلغ الذي تسحبه من المدخرات' : 'المبلغ'} htmlFor="tx-amount" error={errors.amount}>
+        {isAdjustment ? (
+          <Segmented
+            label="اتجاه التسوية"
+            value={values.direction}
+            options={ADJUSTMENT_OPTIONS}
+            onChange={(direction) => update('direction', direction)}
+          />
+        ) : null}
+
+        {mode ? <p className="rounded-xl bg-white/5 px-3 py-2 text-xs leading-relaxed text-ink-2">{MODE_NOTES[mode]}</p> : null}
+
+        <Field
+          label={isWithdraw ? 'المبلغ الذي تسحبه من المدخرات' : isExchange ? 'المبلغ الذي تدفعه' : 'المبلغ'}
+          htmlFor="tx-amount"
+          error={errors.amount}
+        >
           <input
             id="tx-amount"
             ref={amountRef}
@@ -376,11 +436,12 @@ export function TransactionSheet({ editing, initialType, initialItem, onClose }:
 
         <CurrencyPicker
           id="tx-currency"
-          label={isWithdraw ? 'عملة المدخرات' : 'العملة'}
+          label={isWithdraw ? 'عملة المدخرات' : isExchange ? 'العملة التي تدفعها' : 'العملة'}
           value={values.currency}
           onChange={(next) => update('currency', next)}
           error={errors.currency}
         />
+        {isExchange ? <AvailableNote currency={currency} available={cashAvailable} over={overCash} label="المتاح في المحفظة" /> : null}
 
         {isExpense ? (
           <div className="grid gap-2">
@@ -391,7 +452,7 @@ export function TransactionSheet({ editing, initialType, initialItem, onClose }:
 
         {isWithdraw ? <AvailableNote currency={currency} available={available} over={overAvailable} /> : null}
 
-        {isUsd && !isWithdraw ? (
+        {isUsd && !isWithdraw && !isExchange && !isAdjustment ? (
           <Field
             label="سعر الصرف (ل.س لكل دولار)"
             htmlFor="tx-rate"
@@ -451,15 +512,15 @@ export function TransactionSheet({ editing, initialType, initialItem, onClose }:
           </Field>
         ) : null}
 
-        {isSavings && !isWithdraw ? (
-          <section className="grid gap-4 rounded-2xl border border-white/10 bg-black/15 p-4" aria-label="المبلغ المُودَع في المدخرات">
+        {isExchange ? (
+          <section className="grid gap-4 rounded-2xl border border-white/10 bg-black/15 p-4" aria-label="المبلغ الذي تستلمه">
             <div className="flex items-center justify-between gap-3">
-              <p className="text-sm font-semibold text-ink-2">ما يُودَع في المدخرات</p>
-              <IconButton label="تبديل المبلغين" onClick={swapSavings}>
+              <p className="text-sm font-semibold text-ink-2">ما تستلمه في محفظته</p>
+              <IconButton label="تبديل المبلغين" onClick={swapAmounts}>
                 <ArrowLeftRight size={16} />
               </IconButton>
             </div>
-            <Field label="المبلغ المستلم" htmlFor="tx-to-amount" error={errors.toAmount}>
+            <Field label="المبلغ الذي تستلمه" htmlFor="tx-to-amount" error={errors.toAmount} hint={exchangeHint ?? 'يُضاف إلى محفظة هذه العملة فوراً'}>
               <input
                 id="tx-to-amount"
                 type="number"
@@ -475,7 +536,39 @@ export function TransactionSheet({ editing, initialType, initialItem, onClose }:
             </Field>
             <CurrencyPicker
               id="tx-to-currency"
-              label="عملة المستلم"
+              label="العملة التي تستلمها"
+              value={values.toCurrency}
+              onChange={(next) => update('toCurrency', next)}
+              error={errors.toCurrency}
+            />
+          </section>
+        ) : null}
+
+        {isSavings && !isWithdraw ? (
+          <section className="grid gap-4 rounded-2xl border border-white/10 bg-black/15 p-4" aria-label="ما تشتريه بالمبلغ">
+            <div>
+              <p className="text-sm font-semibold text-ink-2">ما تشتريه بهذا المبلغ (اختياري)</p>
+              <p className="mt-1 text-xs text-subtle">
+                مثل الذهب: تُحفظ كميته في المدخرات. للصرف بين الليرة والدولار استخدم «صرف عملة».
+              </p>
+            </div>
+            <Field label="الكمية" htmlFor="tx-to-amount" error={errors.toAmount}>
+              <input
+                id="tx-to-amount"
+                type="number"
+                inputMode="decimal"
+                step="any"
+                min="0"
+                placeholder="0"
+                aria-invalid={Boolean(errors.toAmount)}
+                value={values.toAmount}
+                onChange={(event) => update('toAmount', event.target.value)}
+                className={cx(inputClass, 'num', invalidClass(errors.toAmount))}
+              />
+            </Field>
+            <CurrencyPicker
+              id="tx-to-currency"
+              label="نوع الأصل"
               value={values.toCurrency}
               onChange={(next) => update('toCurrency', next)}
               error={errors.toCurrency}
@@ -593,12 +686,22 @@ function ItemNote({ name, item }: { name: string; item: ItemSummary | undefined 
   );
 }
 
-/** تنبيه المتاح في المدخرات: لا يمنع الحفظ، لكنه يظهر حين يتجاوز المبلغ المتاح */
-function AvailableNote({ currency, available, over }: { currency: string; available: number; over: boolean }) {
+/** تنبيه المتاح: لا يمنع الحفظ، لكنه يظهر حين يتجاوز المبلغ المتاح */
+function AvailableNote({
+  currency,
+  available,
+  over,
+  label = 'المتاح في المدخرات',
+}: {
+  currency: string;
+  available: number;
+  over: boolean;
+  label?: string;
+}) {
   if (!currency) return null;
   return (
     <p className={over ? 'text-xs font-medium text-rose-300' : 'text-xs text-subtle'} aria-live="polite">
-      المتاح في المدخرات: <Money value={available} currency={currency} className="text-ink-2" />
+      {label}: <Money value={available} currency={currency} className="text-ink-2" />
       {over ? ' · المبلغ أكبر من المتاح' : ''}
     </p>
   );

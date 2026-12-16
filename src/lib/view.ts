@@ -9,6 +9,7 @@ import {
   computeAlerts,
   currenciesIn,
   currencyBreakdown,
+  currencyRank,
   debtProgress,
   holdingsOf,
   holdingsValue,
@@ -22,6 +23,7 @@ import {
   shiftMonth,
   toBase,
   toBaseTransactions,
+  walletBalance,
   type Alert,
   type Allocation,
   type BudgetPlan,
@@ -76,6 +78,27 @@ export interface DebtView extends Debt {
   remainingBase: number;
 }
 
+/** ما تملكه بعملة واحدة الآن، بالعملة نفسها: المحفظة والمدخرات والديون المفتوحة */
+export interface WalletView {
+  currency: string;
+  /** رصيد المحفظة الآن، من كل الحركات حتى اليوم */
+  cash: number;
+  /** المدخرات والمقتنيات بالعملة نفسها */
+  savings: number;
+  /** ما لك عند الآخرين بهذه العملة ولم يُسدَّد بعد */
+  owedToMe: number;
+  /** ما عليك للآخرين بهذه العملة ولم يُسدَّد بعد */
+  iOwe: number;
+}
+
+/** مجموع الديون المفتوحة لكل عملة بعملتها الأصلية، والصافي = لك - عليك */
+export interface CurrencyDebtTotals {
+  currency: string;
+  owedToMe: number;
+  iOwe: number;
+  net: number;
+}
+
 export interface FinanceView {
   month: string;
   prevKey: string;
@@ -111,6 +134,8 @@ export interface FinanceView {
   holdings: Record<string, number>;
   holdingsTotal: number;
   unvaluedHoldings: string[];
+  /** ما يملكه المستخدم بكل عملة نشطة، والليرة أولاً */
+  wallets: WalletView[];
 }
 
 export interface SelectInput {
@@ -190,6 +215,7 @@ export function selectFinanceView({ transactions, debts, plan, legacyReserve = 0
   // المقتنيات من العمليات الأصلية لأن كل عملة تُحسب بقيمتها الأصلية
   const holdings = holdingsOf(transactions);
   const held = holdingsValue(holdings, settings.fxRate);
+  const wallets = walletViews(transactions, debtViews, holdings);
 
   return {
     month,
@@ -218,7 +244,46 @@ export function selectFinanceView({ transactions, debts, plan, legacyReserve = 0
     holdings,
     holdingsTotal: held.total,
     unvaluedHoldings: held.unvalued,
+    wallets,
   };
+}
+
+/**
+ * ما يملكه المستخدم بكل عملة، بقيمها الأصلية. عملة تظهر إن كان لها حركة نقدية أو دين،
+ * والليرة تظهر دائماً. العملات التي لا تُحفظ في المحفظة (مثل الذهب) تبقى في المقتنيات فقط.
+ */
+export function walletViews(transactions: readonly Transaction[], debts: readonly DebtView[], holdings: Record<string, number>): WalletView[] {
+  const currencies = currenciesIn(transactions).filter(
+    (currency) =>
+      currency === BASE_CURRENCY ||
+      transactions.some((t) => t.currency === currency) ||
+      debts.some((d) => d.currency === currency),
+  );
+  return currencies.map((currency) => {
+    const open = debts.filter((d) => d.currency === currency && !d.settled);
+    return {
+      currency,
+      cash: walletBalance(transactions, currency),
+      savings: holdings[currency] ?? 0,
+      owedToMe: open.filter((d) => d.direction === 'lent').reduce((s, d) => s + d.remaining, 0),
+      iOwe: open.filter((d) => d.direction === 'borrowed').reduce((s, d) => s + d.remaining, 0),
+    };
+  });
+}
+
+/** مجاميع الديون المفتوحة لكل عملة بعملتها الأصلية، مرتبةً بالليرة أولاً ثم الدولار */
+export function debtTotalsByCurrency(debts: readonly DebtView[]): CurrencyDebtTotals[] {
+  const map = new Map<string, { owedToMe: number; iOwe: number }>();
+  for (const d of debts) {
+    if (d.settled) continue;
+    const entry = map.get(d.currency) ?? { owedToMe: 0, iOwe: 0 };
+    if (d.direction === 'lent') entry.owedToMe += d.remaining;
+    else entry.iOwe += d.remaining;
+    map.set(d.currency, entry);
+  }
+  return [...map.entries()]
+    .sort(([a], [b]) => currencyRank(a) - currencyRank(b) || a.localeCompare(b, 'ar'))
+    .map(([currency, { owedToMe, iOwe }]) => ({ currency, owedToMe, iOwe, net: owedToMe - iOwe }));
 }
 
 /** مجموع المتبقي من الديون بالليرة السورية، مفصولاً حسب الاتجاه */

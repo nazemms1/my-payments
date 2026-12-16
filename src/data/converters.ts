@@ -1,6 +1,6 @@
 // تحويل مستندات Firestore إلى أنواع التطبيق، مع قيم افتراضية آمنة للمستندات القديمة
 import { Timestamp, type DocumentData } from 'firebase/firestore';
-import { BASE_CURRENCY } from '../lib/finance';
+import { BASE_CURRENCY, isWalletCurrency } from '../lib/finance';
 import type { Debt, DebtDirection, DebtRole, PlanSettings, Pocket, SavingsDirection, Transaction, TxType } from '../types';
 
 function toDate(value: unknown): Date {
@@ -14,22 +14,33 @@ const numOrNull = (value: unknown): number | null =>
 
 const textOrNull = (value: unknown): string | null => (typeof value === 'string' && value ? value : null);
 
-const TX_TYPES: readonly TxType[] = ['income', 'expense', 'savings'];
+const TX_TYPES: readonly TxType[] = ['income', 'expense', 'savings', 'exchange', 'adjustment'];
 
 export function toTransaction(id: string, data: DocumentData): Transaction {
-  const type: TxType = TX_TYPES.includes(data.type) ? data.type : 'expense';
+  const storedType: TxType = TX_TYPES.includes(data.type) ? data.type : 'expense';
   const debtRole: DebtRole | null = data.debtRole === 'open' || data.debtRole === 'pay' ? data.debtRole : null;
   // المستندات القديمة لا تحمل المصدر ولا الاتجاه: تُعدّ من المحفظة وإيداعاً
   const pocket: Pocket = data.pocket === 'savings' ? 'savings' : 'cash';
   const direction: SavingsDirection = data.direction === 'withdraw' ? 'withdraw' : 'deposit';
+  const currency = textOrNull(data.currency) ?? BASE_CURRENCY;
+  const toCurrency = textOrNull(data.toCurrency);
+  // الإيداع الذي حُفظ مع عملة مستلمة من المحفظة (ليرة أو دولار) كان في الواقع تصريفاً،
+  // فيُعامل كتصريف حتى يصل المبلغ المستلم إلى محفظته لا إلى المدخرات
+  const isLegacyExchange =
+    storedType === 'savings' &&
+    direction === 'deposit' &&
+    toCurrency !== null &&
+    toCurrency !== currency &&
+    isWalletCurrency(toCurrency);
+  const type: TxType = isLegacyExchange ? 'exchange' : storedType;
   return {
     id,
     type,
     amount: Number(data.amount) || 0,
-    currency: textOrNull(data.currency) ?? BASE_CURRENCY,
+    currency,
     rate: numOrNull(data.rate),
     toAmount: numOrNull(data.toAmount),
-    toCurrency: textOrNull(data.toCurrency),
+    toCurrency,
     category: textOrNull(data.category) ?? 'أخرى',
     note: typeof data.note === 'string' ? data.note : '',
     date: toDate(data.date),

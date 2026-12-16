@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { Card, CardHead, Money } from '../../components/ui';
 import { cx } from '../../lib/cx';
 import { shiftMonth, type CashLedger } from '../../lib/finance';
@@ -16,6 +17,9 @@ export function LedgerCard({ view }: { view: FinanceView }) {
           <LedgerBlock key={ledger.currency} ledger={ledger} nextLabel={nextLabel} />
         ))}
       </div>
+      <Link to="/money" className="mt-5 inline-block text-sm font-semibold text-brand-200 hover:text-brand-100">
+        أموالي: كل ما أملكه، وكشف كل حركة ←
+      </Link>
     </Card>
   );
 }
@@ -32,9 +36,12 @@ function LedgerBlock({ ledger, nextLabel }: { ledger: CashLedger; nextLabel: str
     { label: 'المرحّل من الشهر السابق', value: ledger.opening, sign: '', tone: 'text-ink-2' },
     { label: 'الدخل', value: ledger.income, sign: '+', tone: 'text-income' },
     { label: 'سداد ديون لك', value: ledger.debtIn, sign: '+', tone: 'text-lent' },
+    { label: 'صرف من عملة أخرى', value: ledger.exchangeIn, sign: '+', tone: 'text-brand-200' },
     { label: 'سحب من المدخرات', value: ledger.savingsOut, sign: '+', tone: 'text-savings' },
+    { label: 'تسوية الرصيد', value: ledger.adjustment, sign: ledger.adjustment < 0 ? '−' : '+', tone: 'text-ink-2' },
     { label: 'المصاريف', value: ledger.expense, sign: '−', tone: 'text-expense' },
     { label: 'سداد ديون عليك', value: ledger.debtOut, sign: '−', tone: 'text-borrowed' },
+    { label: 'صرف إلى عملة أخرى', value: ledger.exchangeOut, sign: '−', tone: 'text-brand-200' },
     { label: 'نقل إلى المدخرات', value: ledger.savingsIn, sign: '−', tone: 'text-savings' },
   ];
   // المرحّل يظهر دائماً، والبقية تظهر إن كان لها قيمة فقط

@@ -3,7 +3,7 @@ import { Button, Field, Money, Segmented, Sheet, useToast } from '../../componen
 import { useFinance } from '../../finance/FinanceProvider';
 import { recordPayment } from '../../data/repository';
 import { dataErrorMessage } from '../../lib/errors';
-import { BASE_CURRENCY, USD } from '../../lib/finance';
+import { BASE_CURRENCY, USD, walletBalance } from '../../lib/finance';
 import { fromInputDate, toInputDate } from '../../lib/format';
 import type { DebtView } from '../../lib/view';
 import type { Pocket } from '../../types';
@@ -17,7 +17,7 @@ const inputClass = 'field-input';
 
 /** تسجيل سداد على دين. الدين والسداد بعملته الأصلية، والمعادل بالليرة تقدير بسعر الإعدادات الحالي فقط */
 export function SettleSheet({ debt, onClose }: { debt: DebtView; onClose: () => void }) {
-  const { uid, view } = useFinance();
+  const { uid, view, transactions } = useFinance();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
 
@@ -37,6 +37,9 @@ export function SettleSheet({ debt, onClose }: { debt: DebtView; onClose: () => 
   const [pocket, setPocket] = useState<Pocket>('cash');
   const availableInSavings = view.holdings[debt.currency] ?? 0;
   const overSavings = pocket === 'savings' && value > availableInSavings + 0.005;
+  // السداد من المحفظة يخرج من رصيد عملة الدين نفسها، مثلاً من محفظة الدولار لدين بالدولار
+  const availableInCash = walletBalance(transactions, debt.currency);
+  const overCash = pocket === 'cash' && value > availableInCash + 0.005;
 
   const save = async () => {
     if (!(value > 0)) return toast('أدخل مبلغاً أكبر من صفر', 'error');
@@ -118,7 +121,12 @@ export function SettleSheet({ debt, onClose }: { debt: DebtView; onClose: () => 
                 المتاح في المدخرات: <Money value={availableInSavings} currency={debt.currency} className="text-ink-2" />
                 {overSavings ? ' · المبلغ أكبر من المتاح' : ''}
               </p>
-            ) : null}
+            ) : (
+              <p className={overCash ? 'text-xs font-medium text-rose-300' : 'text-xs text-subtle'}>
+                المتاح في المحفظة: <Money value={availableInCash} currency={debt.currency} className="text-ink-2" />
+                {overCash ? ' · المبلغ أكبر من المتاح' : ''}
+              </p>
+            )}
           </div>
         )}
 

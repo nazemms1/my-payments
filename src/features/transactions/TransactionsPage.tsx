@@ -12,13 +12,14 @@ import { useSheets } from '../sheets/SheetsProvider';
 import { useOpenEntry } from '../sheets/useOpenEntry';
 import { TransactionRow } from './TransactionRow';
 
-type FilterKey = 'all' | 'expense' | 'income' | 'savings' | 'debt';
+type FilterKey = 'all' | 'expense' | 'income' | 'exchange' | 'savings' | 'debt';
 
 const FILTERS: ReadonlyArray<{ key: FilterKey; label: string }> = [
   { key: 'all', label: 'الكل' },
   { key: 'expense', label: 'مصروف' },
   { key: 'income', label: 'دخل' },
-  { key: 'savings', label: 'ادخار' },
+  { key: 'exchange', label: 'صرف' },
+  { key: 'savings', label: 'مدخرات' },
   { key: 'debt', label: 'ديون' },
 ];
 
@@ -83,7 +84,7 @@ export function TransactionsPage() {
    * لأن القائمة حينها تعرضها من كل الأشهر.
    */
   const counts = useMemo(() => {
-    const result: Record<FilterKey, number> = { all: 0, expense: 0, income: 0, savings: 0, debt: 0 };
+    const result: Record<FilterKey, number> = { all: 0, expense: 0, income: 0, exchange: 0, savings: 0, debt: 0 };
     for (const tx of transactions) {
       const inScope = itemFilter ? inItem(tx, itemFilter) : monthKeyOf(tx.date) === month;
       if (!inScope) continue;

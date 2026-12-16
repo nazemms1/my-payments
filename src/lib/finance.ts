@@ -215,23 +215,135 @@ export function daysBetween(from: Date, to: Date): number {
  * - فتح الدين لا يغيّر الرصيد، وما يُدفع من الدين يُحسب عند السداد.
  */
 export function walletBalance(txs: readonly Entry[], currency: string): number {
-  let balance = 0;
-  for (const t of txs) {
-    if (t.isDebt && t.debtRole === 'open') continue;
-    const amount = Number(t.amount) || 0;
-    if (t.type === 'savings') {
-      if (t.direction === 'withdraw') {
-        if (t.toCurrency === currency) balance += Number(t.toAmount) || 0;
-      } else if (t.currency === currency) {
-        balance -= amount;
-      }
-      continue;
-    }
-    if (t.currency !== currency) continue;
-    if (t.pocket === 'savings') continue;
-    balance += t.type === 'income' ? amount : -amount;
+  return txs.reduce((sum, t) => sum + cashDelta(t, currency), 0);
+}
+
+/** هل العملة تُحفظ في محفظة نقدية؟ الليرة والدولار. غيرهما (مثل الذهب) أصل يُقتنى */
+export function isWalletCurrency(currency: string): boolean {
+  return currency === BASE_CURRENCY || currency === USD;
+}
+
+/**
+ * أثر العملة في المحفظة (النقد) بعملتها: موجب يزيد الرصيد، وسالب ينقصه، وصفر إن لم تمسّ المحفظة.
+ * كل ما يحسب الرصيد والكشف والسجل يمرّ من هنا، فتبقى الأرقام متطابقة.
+ */
+export function cashDelta(t: Entry, currency: string): number {
+  if (t.isDebt && t.debtRole === 'open') return 0;
+  const amount = Number(t.amount) || 0;
+  const received = Number(t.toAmount) || 0;
+  if (t.type === 'exchange') {
+    return (t.currency === currency ? -amount : 0) + (t.toCurrency === currency ? received : 0);
   }
-  return balance;
+  if (t.type === 'adjustment') {
+    if (t.currency !== currency) return 0;
+    return t.direction === 'withdraw' ? -amount : amount;
+  }
+  if (t.type === 'savings') {
+    if (t.direction === 'withdraw') return t.toCurrency === currency ? received : 0;
+    return t.currency === currency ? -amount : 0;
+  }
+  if (t.currency !== currency || t.pocket === 'savings') return 0;
+  return t.type === 'income' ? amount : -amount;
+}
+
+/**
+ * أثر الحركة في المقتنيات، مفتاحه العملة أو الأصل بكميته. الإيداع يحفظ المبلغ بعملته،
+ * إلا إن اشتُري به أصل آخر (مثل الذهب) فيُحفظ الأصل. المصروف من المدخرات ينقصها.
+ */
+export function holdingDeltas(t: Entry): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (t.isDebt && t.debtRole === 'open') return out;
+  const add = (key: string, delta: number) => {
+    out[key] = (out[key] || 0) + delta;
+  };
+  const amount = Number(t.amount) || 0;
+  const received = Number(t.toAmount) || 0;
+  if (t.type === 'savings') {
+    if (t.direction === 'withdraw') add(t.currency, -amount);
+    else if (t.toCurrency && t.toCurrency !== t.currency) {
+      if (received > 0) add(t.toCurrency, received);
+    } else add(t.currency, amount);
+  } else if (t.type === 'expense' && t.pocket === 'savings') {
+    add(t.currency, -amount);
+  }
+  return out;
+}
+
+/** نوع الحركة بالنسبة لعملة، أو null إن لم تمسّ هذه العملة محفظتها ولا مدخراتها */
+export type MovementKind =
+  | 'income'
+  | 'expense'
+  | 'debtIn'
+  | 'debtOut'
+  | 'savingsIn'
+  | 'savingsOut'
+  | 'exchangeIn'
+  | 'exchangeOut'
+  | 'adjustment'
+  | 'expenseFromSavings';
+
+export function movementKindOf(t: Entry, currency: string): MovementKind | null {
+  if (t.isDebt && t.debtRole === 'open') return null;
+  if (t.type === 'exchange') {
+    if (t.currency === currency) return 'exchangeOut';
+    return t.toCurrency === currency ? 'exchangeIn' : null;
+  }
+  if (t.type === 'adjustment') return t.currency === currency ? 'adjustment' : null;
+  if (t.type === 'savings') return t.direction === 'withdraw' ? 'savingsOut' : 'savingsIn';
+  if (t.type === 'expense' && t.pocket === 'savings') return 'expenseFromSavings';
+  if (t.type === 'income') return t.isDebt ? 'debtIn' : 'income';
+  return t.isDebt ? 'debtOut' : 'expense';
+}
+
+/** سعر الصرف الضمني (ل.س لكل دولار) من تصريف بين الليرة والدولار، وإلا null */
+export function exchangeRate(amount: number, currency: string, toAmount: number, toCurrency: string): number | null {
+  if (!(amount > 0) || !(toAmount > 0)) return null;
+  if (currency === USD && toCurrency === BASE_CURRENCY) return toAmount / amount;
+  if (currency === BASE_CURRENCY && toCurrency === USD) return amount / toAmount;
+  return null;
+}
+
+/** الفرق بين الرصيد المسجَّل والفعلي: زيادة أو نقص، وإن تساويا فلا تسوية */
+export function adjustmentFor(recorded: number, actual: number): { amount: number; direction: SavingsDirection } | null {
+  const diff = Math.round((actual - recorded) * 100) / 100;
+  if (!Number.isFinite(diff) || diff === 0) return null;
+  return { amount: Math.abs(diff), direction: diff > 0 ? 'deposit' : 'withdraw' };
+}
+
+/** حركة في كشف عملة: أثرها في المحفظة والمدخرات، والرصيد بعدها */
+export interface WalletMovement<T extends Entry = Entry> {
+  entry: T;
+  kind: MovementKind;
+  cash: number;
+  savings: number;
+  cashAfter: number;
+  savingsAfter: number;
+}
+
+/**
+ * كشف عملة كاملاً من أقدم حركة إلى أحدثها: كل حركة تمسّ المحفظة أو المدخرات بهذه العملة،
+ * ومعها رصيد المحفظة والمدخرات بعدها.
+ */
+export function walletStatement<T extends Entry>(txs: readonly T[], currency: string): WalletMovement<T>[] {
+  const ordered = txs
+    .map((entry, index) => ({ entry, index }))
+    .sort((a, b) => a.entry.date.getTime() - b.entry.date.getTime() || a.index - b.index)
+    .map((item) => item.entry);
+
+  let cashAfter = 0;
+  let savingsAfter = 0;
+  const out: WalletMovement<T>[] = [];
+  for (const entry of ordered) {
+    const kind = movementKindOf(entry, currency);
+    if (!kind) continue;
+    const cash = cashDelta(entry, currency);
+    const savings = holdingDeltas(entry)[currency] ?? 0;
+    if (cash === 0 && savings === 0) continue;
+    cashAfter += cash;
+    savingsAfter += savings;
+    out.push({ entry, kind, cash, savings, cashAfter, savingsAfter });
+  }
+  return out;
 }
 
 /**
@@ -240,18 +352,10 @@ export function walletBalance(txs: readonly Entry[], currency: string): number {
  */
 export function holdingsOf(txs: readonly Entry[]): Record<string, number> {
   const holdings: Record<string, number> = {};
-  const add = (currency: string, delta: number) => {
-    holdings[currency] = (holdings[currency] || 0) + delta;
-  };
   for (const t of txs) {
-    if (t.isDebt && t.debtRole === 'open') continue;
-    const amount = Number(t.amount) || 0;
-    if (t.type === 'savings') {
-      if (t.direction === 'withdraw') add(t.currency, -amount);
-      else if (t.toCurrency && Number(t.toAmount) > 0) add(t.toCurrency, Number(t.toAmount));
-      continue;
+    for (const [key, delta] of Object.entries(holdingDeltas(t))) {
+      holdings[key] = (holdings[key] || 0) + delta;
     }
-    if (t.type === 'expense' && t.pocket === 'savings') add(t.currency, -amount);
   }
   return holdings;
 }
@@ -291,6 +395,12 @@ export interface CashLedger {
   savingsIn: number;
   /** ما نُقل من المدخرات إلى المحفظة بالعملة نفسها */
   savingsOut: number;
+  /** صرف من عملة أخرى وصل إلى المحفظة بهذه العملة */
+  exchangeIn: number;
+  /** صرف إلى عملة أخرى خرج من المحفظة بهذه العملة */
+  exchangeOut: number;
+  /** تسوية الرصيد بالصافي: موجب زيادة، وسالب نقص */
+  adjustment: number;
   /** المتبقي بنهاية الشهر، وهو المرحّل إلى الشهر التالي */
   closing: number;
 }
@@ -310,44 +420,80 @@ export function cashLedger(txs: readonly Entry[], key: string, currency: string)
     debtOut: 0,
     savingsIn: 0,
     savingsOut: 0,
+    exchangeIn: 0,
+    exchangeOut: 0,
+    adjustment: 0,
     closing: opening,
   };
 
   for (const t of txs) {
     if (monthKeyOf(t.date) !== key) continue;
-    if (t.isDebt && t.debtRole === 'open') continue;
-    const amount = Number(t.amount) || 0;
-
-    if (t.type === 'savings') {
-      if (t.direction === 'withdraw') {
-        if (t.toCurrency === currency) ledger.savingsOut += Number(t.toAmount) || 0;
-      } else if (t.currency === currency) {
-        ledger.savingsIn += amount;
-      }
-      continue;
-    }
-
-    if (t.currency !== currency || t.pocket === 'savings') continue;
-    if (t.type === 'income') {
-      if (t.isDebt) ledger.debtIn += amount;
-      else ledger.income += amount;
-    } else if (t.isDebt) {
-      ledger.debtOut += amount;
-    } else {
-      ledger.expense += amount;
+    const kind = movementKindOf(t, currency);
+    if (!kind) continue;
+    // كل حركة تُصنَّف بنوعها، ومقدارها أثرها في المحفظة نفسها، فيبقى الكشف مطابقاً لرصيد المحفظة
+    const cash = cashDelta(t, currency);
+    switch (kind) {
+      case 'income':
+        ledger.income += cash;
+        break;
+      case 'expense':
+        ledger.expense -= cash;
+        break;
+      case 'debtIn':
+        ledger.debtIn += cash;
+        break;
+      case 'debtOut':
+        ledger.debtOut -= cash;
+        break;
+      case 'savingsIn':
+        ledger.savingsIn -= cash;
+        break;
+      case 'savingsOut':
+        ledger.savingsOut += cash;
+        break;
+      case 'exchangeIn':
+        ledger.exchangeIn += cash;
+        break;
+      case 'exchangeOut':
+        ledger.exchangeOut -= cash;
+        break;
+      case 'adjustment':
+        ledger.adjustment += cash;
+        break;
+      case 'expenseFromSavings':
+        // الدفع من المدخرات لا يمسّ المحفظة
+        break;
     }
   }
 
   ledger.closing =
-    opening + ledger.income - ledger.expense + ledger.debtIn - ledger.debtOut - ledger.savingsIn + ledger.savingsOut;
+    opening +
+    ledger.income -
+    ledger.expense +
+    ledger.debtIn -
+    ledger.debtOut -
+    ledger.savingsIn +
+    ledger.savingsOut +
+    ledger.exchangeIn -
+    ledger.exchangeOut +
+    ledger.adjustment;
   return ledger;
 }
 
 /** هل في الكشف رصيد مرحّل أو أي حركة؟ لإخفاء العملات الفارغة */
 export function isActiveLedger(ledger: CashLedger): boolean {
-  return [ledger.opening, ledger.income, ledger.expense, ledger.debtIn, ledger.debtOut, ledger.savingsIn, ledger.savingsOut].some(
-    (value) => value !== 0,
-  );
+  return [
+    ledger.opening,
+    ledger.income,
+    ledger.expense,
+    ledger.debtIn,
+    ledger.debtOut,
+    ledger.savingsIn,
+    ledger.savingsOut,
+    ledger.exchangeIn,
+    ledger.exchangeOut,
+    ledger.adjustment,
+  ].some((value) => value !== 0);
 }
 
 /** إحصاءات شهر محدد لعملة محددة. الديون مستبعدة لأنها ليست دخلاً ولا مصروفاً */
@@ -398,7 +544,8 @@ export function currencyBreakdown(txs: readonly Entry[], key: string): CurrencyB
   >();
 
   for (const t of txs) {
-    if (t.isDebt || monthKeyOf(t.date) !== key) continue;
+    // التصريف والتسوية ليسا دخلاً ولا مصروفاً ولا مدخرات
+    if (t.isDebt || monthKeyOf(t.date) !== key || t.type === 'exchange' || t.type === 'adjustment') continue;
     let group = groups.get(t.currency);
     if (!group) {
       group = { income: 0, expense: 0, saved: 0, count: 0, byCategory: new Map() };

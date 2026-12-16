@@ -89,15 +89,69 @@ test('الملاحظة تُقص من الفراغات ويُحفظ التاري�
   }
 });
 
-test('الادخار الذي يُصرَّف إلى عملة أخرى يتطلب عملة المبلغ المستلم', () => {
+test('المدخرات: الأصل المشترى بكميته (مثل الذهب) يُقبل، والصرف بين الليرة والدولار لا يدخل المدخرات', () => {
   const missingCurrency = buildTransaction(values({ type: 'savings', toAmount: '50' }), DATE);
   assert.deepEqual(missingCurrency, { ok: false, error: 'أدخل عملة المبلغ المستلم' });
 
-  const ok = buildTransaction(values({ type: 'savings', toAmount: '50', toCurrency: USD }), DATE);
-  assert.equal(ok.ok, true);
-  if (ok.ok) {
-    assert.equal(ok.value.toAmount, 50);
-    assert.equal(ok.value.toCurrency, USD);
+  const asWallet = buildTransaction(values({ type: 'savings', toAmount: '50', toCurrency: USD }), DATE);
+  assert.deepEqual(asWallet, { ok: false, error: 'للصرف بين الليرة والدولار استخدم «صرف عملة»' });
+
+  const gold = buildTransaction(
+    values({ type: 'savings', amount: '500', currency: USD, rate: '159', toAmount: '1', toCurrency: 'ذهب' }),
+    DATE,
+  );
+  assert.equal(gold.ok, true);
+  if (gold.ok) {
+    assert.equal(gold.value.toAmount, 1);
+    assert.equal(gold.value.toCurrency, 'ذهب');
+  }
+});
+
+test('الإيداع في المدخرات لا يحمل مستلماً، فيُحفظ بلا تحويل', () => {
+  const deposit = buildTransaction(values({ type: 'savings', toAmount: '', toCurrency: '' }), DATE);
+  assert.equal(deposit.ok, true);
+  if (deposit.ok) {
+    assert.equal(deposit.value.toAmount, null);
+    assert.equal(deposit.value.toCurrency, null);
+    assert.equal(deposit.value.direction, 'deposit');
+  }
+});
+
+test('التصريف بين الليرة والدولار يحتاج المبلغ المستلم وعملة مختلفة، ويحسب سعره من المبلغين', () => {
+  const noReceived = buildTransaction(
+    values({ type: 'exchange', amount: '61200', toCurrency: USD }),
+    DATE,
+  );
+  assert.deepEqual(noReceived, { ok: false, error: 'أدخل المبلغ الذي استلمته' });
+
+  const sameCurrency = buildTransaction(values({ type: 'exchange', amount: '100', toAmount: '5', toCurrency: BASE_CURRENCY }), DATE);
+  assert.deepEqual(sameCurrency, { ok: false, error: 'اختر عملة مختلفة عن عملة ما دفعته' });
+
+  const buy = buildTransaction(values({ type: 'exchange', amount: '61200', toAmount: '400', toCurrency: USD }), DATE);
+  assert.equal(buy.ok, true);
+  if (buy.ok) {
+    assert.equal(buy.value.rate, 153);
+    assert.equal(buy.value.toAmount, 400);
+    assert.equal(buy.value.toCurrency, USD);
+    assert.equal(buy.value.pocket, 'cash');
+    assert.equal(buy.value.category, 'تصريف عملة');
+  }
+
+  const sell = buildTransaction(
+    values({ type: 'exchange', currency: USD, amount: '100', toAmount: '15900', toCurrency: BASE_CURRENCY }),
+    DATE,
+  );
+  assert.equal(sell.ok, true);
+  if (sell.ok) assert.equal(sell.value.rate, 159);
+});
+
+test('التسوية لا تحتاج سعر صرف حتى بالدولار، وتُحفظ زيادة أو نقصاً دون دخل ولا مصروف', () => {
+  const up = buildTransaction(values({ type: 'adjustment', currency: USD, amount: '40', direction: 'deposit', category: '' }), DATE);
+  assert.equal(up.ok, true);
+  if (up.ok) {
+    assert.equal(up.value.rate, null);
+    assert.equal(up.value.direction, 'deposit');
+    assert.equal(up.value.category, 'تسوية الرصيد');
   }
 });
 

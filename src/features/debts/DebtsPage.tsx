@@ -3,7 +3,7 @@ import { Button, Card, Money, ProgressBar, Segmented, StatusPill, type Tone } fr
 import { useFinance } from '../../finance/FinanceProvider';
 import { BASE_CURRENCY } from '../../lib/finance';
 import { shortDate } from '../../lib/format';
-import { debtTotals, type DebtView } from '../../lib/view';
+import { debtTotals, debtTotalsByCurrency, type DebtView } from '../../lib/view';
 import type { DebtDirection } from '../../types';
 import { useSheets } from '../sheets/SheetsProvider';
 
@@ -36,7 +36,9 @@ export function DebtsPage() {
   const sheets = useSheets();
   const [direction, setDirection] = useState<DebtDirection>('lent');
 
+  // كل مجموع يظهر بعملته الأصلية، والمعادل بالليرة تقدير بسعر الإعدادات
   const totals = debtTotals(view.debts);
+  const byCurrency = debtTotalsByCurrency(view.debts);
   const list = useMemo(
     () => view.debts.filter((d) => d.direction === direction).sort(compareDebts),
     [view.debts, direction],
@@ -53,9 +55,25 @@ export function DebtsPage() {
       </header>
 
       <section className="grid grid-cols-3 gap-3" aria-label="ملخص الديون">
-        <SummaryCell label="مستحق لي" value={totals.owedToMe} tone="text-lent" />
-        <SummaryCell label="مستحق عليّ" value={totals.iOwe} tone="text-borrowed" />
-        <SummaryCell label="الصافي" value={totals.net} tone={totals.net >= 0 ? 'text-brand-200' : 'text-rose-300'} signed />
+        <SummaryCell
+          label="مستحق لي"
+          rows={byCurrency.map((row) => ({ currency: row.currency, value: row.owedToMe }))}
+          estimate={totals.owedToMe}
+          tone="text-lent"
+        />
+        <SummaryCell
+          label="مستحق عليّ"
+          rows={byCurrency.map((row) => ({ currency: row.currency, value: row.iOwe }))}
+          estimate={totals.iOwe}
+          tone="text-borrowed"
+        />
+        <SummaryCell
+          label="الصافي"
+          rows={byCurrency.map((row) => ({ currency: row.currency, value: row.net }))}
+          estimate={totals.net}
+          tone={totals.net >= 0 ? 'text-brand-200' : 'text-rose-300'}
+          signed
+        />
       </section>
 
       <Segmented label="نوع الدين" value={direction} options={DIRECTIONS} onChange={setDirection} className="md:w-96" />
@@ -77,14 +95,40 @@ export function DebtsPage() {
   );
 }
 
-function SummaryCell({ label, value, tone, signed = false }: { label: string; value: number; tone: string; signed?: boolean }) {
+/** خانة ملخص: سطر لكل عملة بقيمتها الأصلية، وتحته المعادل التقديري بالليرة */
+function SummaryCell({
+  label,
+  rows,
+  estimate,
+  tone,
+  signed = false,
+}: {
+  label: string;
+  rows: ReadonlyArray<{ currency: string; value: number }>;
+  estimate: number;
+  tone: string;
+  signed?: boolean;
+}) {
+  const visible = rows.filter((row) => row.value !== 0);
   return (
     <div className="glass p-4">
       <p className="text-xs font-medium text-subtle">{label}</p>
-      <p className={`mt-1.5 text-lg font-bold sm:text-xl ${tone}`}>
-        <Money value={value} signed={signed} />
+      <div className="mt-1.5 grid gap-0.5">
+        {visible.length === 0 ? (
+          <p className={`text-lg font-bold sm:text-xl ${tone}`}>
+            <Money value={0} currency={BASE_CURRENCY} />
+          </p>
+        ) : (
+          visible.map((row) => (
+            <p key={row.currency} className={`truncate text-base font-bold sm:text-lg ${tone}`}>
+              <Money value={row.value} currency={row.currency} signed={signed} />
+            </p>
+          ))
+        )}
+      </div>
+      <p className="mt-1 text-[0.7rem] text-subtle">
+        ≈ <Money value={estimate} currency={BASE_CURRENCY} signed={signed} /> تقديراً
       </p>
-      <p className="mt-0.5 text-[0.7rem] text-subtle">{BASE_CURRENCY}</p>
     </div>
   );
 }

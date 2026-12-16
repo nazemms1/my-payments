@@ -1,11 +1,18 @@
 // الأنواع المشتركة بين الطبقات: البيانات كما تُقرأ من Firestore بعد تنظيفها
 
-export type TxType = 'income' | 'expense' | 'savings';
+/**
+ * income/expense: دخل ومصروف من المحفظة. savings: إيداع في المدخرات أو سحب منها.
+ * exchange: تصريف عملة داخل المحفظة (تخرج عملة وتدخل أخرى). adjustment: تسوية رصيد لتطابق المحفظة ما تملكه فعلاً.
+ */
+export type TxType = 'income' | 'expense' | 'savings' | 'exchange' | 'adjustment';
 export type DebtDirection = 'lent' | 'borrowed';
 export type DebtRole = 'open' | 'pay';
 /** مصدر المال: المحفظة (النقد المتاح) أو المدخرات (المقتنيات بعملاتها) */
 export type Pocket = 'cash' | 'savings';
-/** اتجاه التحويل من المدخرات أو إليها: إيداع من المحفظة، أو سحب إليها */
+/**
+ * اتجاه التحويل من المدخرات أو إليها: إيداع من المحفظة، أو سحب إليها.
+ * وفي التسوية: deposit زيادة في الرصيد، withdraw نقص منه.
+ */
 export type SavingsDirection = 'deposit' | 'withdraw';
 
 /** عملية مالية. الحقول الخاصة بالديون والراتب اختيارية في الاستخدام اليومي */

@@ -1,4 +1,4 @@
-import { ArrowDownLeft, ArrowUpRight, PiggyBank, type LucideIcon } from 'lucide-react';
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, PiggyBank, SlidersHorizontal, type LucideIcon } from 'lucide-react';
 import { cx } from '../../lib/cx';
 import { formatMoney, toBase, USD, BASE_CURRENCY } from '../../lib/finance';
 import { Money } from '../../components/ui';
@@ -8,6 +8,8 @@ const META: Record<TxType, { icon: LucideIcon; bg: string; text: string; sign: s
   income: { icon: ArrowDownLeft, bg: 'bg-income/15 text-income', text: 'text-income', sign: '+' },
   expense: { icon: ArrowUpRight, bg: 'bg-expense/15 text-expense', text: 'text-expense', sign: '−' },
   savings: { icon: PiggyBank, bg: 'bg-savings/15 text-savings', text: 'text-savings', sign: '' },
+  exchange: { icon: ArrowLeftRight, bg: 'bg-brand-300/15 text-brand-200', text: 'text-brand-200', sign: '−' },
+  adjustment: { icon: SlidersHorizontal, bg: 'bg-white/10 text-ink-2', text: 'text-ink-2', sign: '' },
 };
 
 /** صف عملية: نوعها، وصفها، ومبلغها مع مكافئه بالليرة إن كان بالدولار */
@@ -15,22 +17,30 @@ export function TransactionRow({ tx, onClick }: { tx: Transaction; onClick: () =
   const meta = META[tx.type];
   const Icon = meta.icon;
   const title = tx.isSalary ? 'راتب الشهر' : tx.note || tx.category;
+  const isTransfer = tx.type === 'savings' || tx.type === 'exchange' || tx.type === 'adjustment';
 
   // التحويل يُوصف باتجاهه، والمصروف أو السداد من المدخرات يُذكر مصدره
   const savingsKind =
-    tx.type === 'savings' ? (tx.direction === 'withdraw' ? 'سحب من المدخرات' : 'تحويل إلى المدخرات') : null;
+    tx.type === 'savings' ? (tx.direction === 'withdraw' ? 'سحب من المدخرات' : 'إيداع في المدخرات') : null;
+  const received =
+    (tx.type === 'exchange' || (tx.type === 'savings' && tx.direction === 'withdraw')) && tx.toAmount
+      ? `استلمت ${formatMoney(tx.toAmount)} ${tx.toCurrency ?? ''}`.trim()
+      : null;
 
   const details = [
     tx.item,
-    tx.isDebt ? 'دين' : tx.type === 'savings' ? null : tx.category,
+    tx.isDebt ? 'دين' : isTransfer ? null : tx.category,
+    tx.type === 'exchange' ? 'صرف عملة' : null,
+    tx.type === 'adjustment' ? (tx.direction === 'withdraw' ? 'نقص في الرصيد' : 'زيادة في الرصيد') : null,
     savingsKind,
     tx.type === 'expense' && tx.pocket === 'savings' ? 'من المدخرات' : null,
-    tx.type === 'savings' && tx.toAmount ? `استلمت ${formatMoney(tx.toAmount)} ${tx.toCurrency ?? ''}`.trim() : null,
+    received,
   ]
     .filter(Boolean)
     .join(' · ');
 
   const equivalent = tx.currency === USD ? toBase(tx.amount, tx.currency, tx.rate) : null;
+  const sign = tx.type === 'adjustment' ? (tx.direction === 'withdraw' ? '−' : '+') : meta.sign;
 
   return (
     <button
@@ -47,7 +57,7 @@ export function TransactionRow({ tx, onClick }: { tx: Transaction; onClick: () =
       </span>
       <span className="shrink-0 text-end">
         <span className={cx('num block whitespace-nowrap font-semibold', meta.text)} dir="ltr">
-          {meta.sign}
+          {sign}
           {formatMoney(tx.amount)}
           <small className="ms-1 text-[0.72em] font-medium text-muted">{tx.currency}</small>
         </span>

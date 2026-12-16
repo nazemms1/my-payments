@@ -53,17 +53,17 @@ test('شراء ذهب بخمسمية دولار', () => {
 
 test('تصريف: حولت ألف ليرة إلى ثلاثمية دولار', () => {
   const r = parseTransaction('حولت ألف ليرة إلى ثلاثمية دولار');
-  assert.equal(r.type, 'savings');
+  assert.equal(r.type, 'exchange');
   assert.equal(r.amount, 1000);
   assert.equal(r.currency, 'ليرة سورية');
   assert.equal(r.toAmount, 300);
   assert.equal(r.toCurrency, 'دولار');
-  assert.equal(r.category, 'عملات');
+  assert.equal(r.category, 'تصريف عملة');
 });
 
-test('شراء دولار: المبلغ المدفوع هو الأخير والمستلم هو الأول', () => {
+test('شراء دولار بالليرة تصريف، والمبلغ المدفوع هو الأخير والمستلم هو الأول', () => {
   const r = parseTransaction('اشتريت 1000 دولار بـ 3750 ليرة');
-  assert.equal(r.type, 'savings');
+  assert.equal(r.type, 'exchange');
   assert.equal(r.amount, 3750);
   assert.equal(r.currency, 'ليرة سورية');
   assert.equal(r.toAmount, 1000);
@@ -163,7 +163,7 @@ test('سوري: سرفيس بالليرة', () => {
 
 test('سوري: بدلت مية دولار بتلتمية ليرة', () => {
   const r = parseTransaction('بدلت مية دولار بتلتمية ليرة');
-  assert.equal(r.type, 'savings');
+  assert.equal(r.type, 'exchange');
   assert.equal(r.amount, 100);
   assert.equal(r.currency, 'دولار');
   assert.equal(r.toAmount, 300);
@@ -186,7 +186,7 @@ test('العملة الافتراضية لا تُدرج في الغرض', () => 
 
 test('سوري: اشتريت 100 دولار بـ 13000 ليرة', () => {
   const r = parseTransaction('اشتريت 100 دولار بـ 13000 ليرة');
-  assert.equal(r.type, 'savings');
+  assert.equal(r.type, 'exchange');
   assert.equal(r.amount, 13000);
   assert.equal(r.currency, 'ليرة سورية');
   assert.equal(r.toAmount, 100);

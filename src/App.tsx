@@ -13,6 +13,7 @@ import { FinanceProvider } from './finance/FinanceProvider';
 
 // صفحة الإحصاءات تحمل مكتبة الرسوم البيانية الثقيلة، فتُحمَّل عند فتحها فقط
 const StatsPage = lazy(() => import('./features/stats/StatsPage').then((m) => ({ default: m.StatsPage })));
+const MoneyPage = lazy(() => import('./features/money/MoneyPage').then((m) => ({ default: m.MoneyPage })));
 
 export default function App() {
   return (
@@ -53,6 +54,7 @@ function AuthGate() {
               <Route path="transactions" element={<TransactionsPage />} />
               <Route path="debts" element={<DebtsPage />} />
               <Route path="stats" element={<StatsPage />} />
+              <Route path="money" element={<MoneyPage />} />
               <Route path="settings" element={<SettingsPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />

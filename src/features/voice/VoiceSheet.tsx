@@ -28,7 +28,8 @@ interface Draft {
 const TYPE_OPTIONS: ReadonlyArray<{ value: TxType; label: string }> = [
   { value: 'expense', label: 'مصروف' },
   { value: 'income', label: 'دخل' },
-  { value: 'savings', label: 'ادخار' },
+  { value: 'exchange', label: 'صرف عملة' },
+  { value: 'savings', label: 'مدخرات' },
 ];
 
 const inputClass = 'field-input';
@@ -204,7 +205,8 @@ function DraftCard({
 }) {
   const { values } = draft;
   const isUsd = values.currency.trim() === USD;
-  const isSavings = values.type === 'savings';
+  // المبلغ المستلم يظهر للتحويل بين المدخرات والصرف بين العملات
+  const hasReceived = values.type === 'savings' || values.type === 'exchange';
   const base = isUsd ? baseHint(values.amount, values.currency, values.rate) : null;
   const id = `d${draft.id}`;
 
@@ -281,7 +283,7 @@ function DraftCard({
         </Field>
       ) : null}
 
-      {isSavings ? (
+      {hasReceived ? (
         <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] gap-3">
           <Field label="المبلغ المستلم" htmlFor={`${id}-to`}>
             <input
