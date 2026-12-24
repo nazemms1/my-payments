@@ -1,4 +1,4 @@
-import { Button, Card, CardHead, Money, ProgressBar } from '../../components/ui';
+import { Button, Card, CardHead, FitMoney, Money, ProgressBar } from '../../components/ui';
 import { toneForState } from '../../components/ui/tones';
 import { BASE_CURRENCY, formatMoney } from '../../lib/finance';
 import { monthLabel, shortDate } from '../../lib/format';
@@ -24,7 +24,7 @@ export function SalaryCard({ view }: { view: FinanceView }) {
         title="الراتب الشهري"
         hint={hint}
         action={
-          <Button variant={recorded ? 'ghost' : 'primary'} size="sm" onClick={() => sheets.openSalary(recorded)}>
+          <Button variant={recorded ? 'ghost' : 'primary'} size="sm" className="shrink-0" onClick={() => sheets.openSalary(recorded)}>
             {recorded ? 'تعديل' : 'تسجيل الراتب'}
           </Button>
         }
@@ -32,10 +32,10 @@ export function SalaryCard({ view }: { view: FinanceView }) {
 
       {salary.amount > 0 ? (
         <>
-          <p className="text-3xl font-bold tracking-tight">
-            <Money value={salary.amount} currency={BASE_CURRENCY} />
+          <p className="font-bold leading-tight">
+            <FitMoney value={salary.amount} currency={BASE_CURRENCY} size="1.75rem" />
           </p>
-          <p className="mt-1 text-sm text-subtle">
+          <p className="mt-1 text-[0.82rem] text-subtle">
             {recorded
               ? `${formatMoney(recorded.salaryUsd ?? 0)} دولار بسعر ${formatMoney(recorded.rate ?? 0)} ل.س · ${shortDate(recorded.date)}`
               : salary.source === 'carried'
@@ -43,25 +43,26 @@ export function SalaryCard({ view }: { view: FinanceView }) {
                 : `${formatMoney(settings.salaryUsd)} دولار × ${formatMoney(settings.fxRate)} ل.س (تقديري)`}
           </p>
 
-          <ul className="mt-5 grid gap-4">
+          <ul className="mt-4 grid gap-4">
             {plan.groups.map((group) => {
               const spent = usage.groups.find((g) => g.key === group.key);
               return (
-                <li key={group.key} className="grid gap-2">
+                <li key={group.key}>
                   <div className="flex items-baseline justify-between gap-3">
-                    <span className="font-semibold">
-                      {group.label} <span className="text-xs font-medium text-subtle">{group.pct}%</span>
+                    <span className="font-bold">
+                      {group.label} <span className="text-xs font-normal text-subtle">{group.pct}%</span>
                     </span>
-                    <Money value={group.amount} currency={BASE_CURRENCY} className="text-sm text-ink-2" />
+                    <Money value={group.amount} currency={BASE_CURRENCY} className="text-[0.85rem] text-ink-2" />
                   </div>
                   <ProgressBar
+                    className="mt-1.5"
                     value={spent?.usedPct ?? 0}
                     tone={toneForState(spent?.state ?? 'none')}
                     label={`نسبة صرف ${group.label}`}
                   />
-                  <p className="text-xs text-subtle">
-                    صُرف <Money value={spent?.spent ?? 0} className="text-ink-2" /> · المتبقي{' '}
-                    <Money value={spent?.remaining ?? group.amount} className="text-ink-2" />
+                  <p className="mt-1.5 text-xs text-subtle">
+                    صُرف <Money value={spent?.spent ?? 0} className="align-bottom text-ink-2" /> · المتبقي{' '}
+                    <Money value={spent?.remaining ?? group.amount} className="align-bottom text-ink-2" />
                   </p>
                 </li>
               );
@@ -69,13 +70,13 @@ export function SalaryCard({ view }: { view: FinanceView }) {
           </ul>
 
           {plan.unallocatedPct !== 0 ? (
-            <p className="mt-4 rounded-xl bg-savings/10 px-3 py-2 text-xs text-savings ring-1 ring-savings/25">
+            <p className="mt-4 rounded-xl bg-savings/10 p-3 text-xs text-savings">
               مجموع نسب الخطة {plan.totalPct}% وليس 100%. عدّلها من الإعدادات.
             </p>
           ) : null}
         </>
       ) : (
-        <p className="text-sm text-subtle">
+        <p className="text-[0.82rem] text-subtle">
           أدخل الراتب بالدولار وسعر القبض الفعلي، وسيُقسَّم تلقائياً حسب الاحتياجات والرغبات والادخار.
         </p>
       )}

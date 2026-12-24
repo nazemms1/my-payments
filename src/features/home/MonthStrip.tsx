@@ -1,16 +1,11 @@
+import { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { Card, CardHead, Money } from '../../components/ui';
+import { Card, CardHead, FitMoney } from '../../components/ui';
 import { useFinance } from '../../finance/FinanceProvider';
 import { cx } from '../../lib/cx';
 import { BASE_CURRENCY, USD, formatMoney, type CashLedger } from '../../lib/finance';
+import { monthLabel } from '../../lib/format';
 import type { FinanceView } from '../../lib/view';
-
-/** اسم الشهر المختصر مع سنته، مثل «ديسمبر 2026» */
-function shortMonth(key: string): string {
-  const [year, month] = key.split('-').map(Number);
-  const name = new Intl.DateTimeFormat('ar', { month: 'short' }).format(new Date(year, month - 1, 1));
-  return `${name} ${year}`;
-}
 
 /**
  * متابعة الأشهر: رصيد الليرة بنهاية آخر ستة أشهر، مع فرق كل شهر عن سابقه.
@@ -18,6 +13,18 @@ function shortMonth(key: string): string {
  */
 export function MonthStrip({ view }: { view: FinanceView }) {
   const { setMonth } = useFinance();
+  const strip = useRef<HTMLOListElement>(null);
+
+  // الشهر المعروض آخر الصف، فنمرّره إلى الوسط داخل صفه وحده دون تحريك الصفحة
+  useEffect(() => {
+    const list = strip.current;
+    const chip = list?.querySelector('[aria-current]');
+    if (!list || !chip) return;
+    const box = list.getBoundingClientRect();
+    const target = chip.getBoundingClientRect();
+    list.scrollBy({ left: target.left + target.width / 2 - (box.left + box.width / 2) });
+  }, [view.month]);
+
   const primary = view.history.find((item) => item.currency === BASE_CURRENCY);
   if (!primary) return null;
   const usd = view.history.find((item) => item.currency === USD);
@@ -26,7 +33,7 @@ export function MonthStrip({ view }: { view: FinanceView }) {
   const items = primary.months.slice(start).map((ledger, index) => ({
     ledger,
     previous: primary.months[start + index - 1] ?? null,
-    usd: usd?.months.find((u) => u.key === ledger.key) ?? null,
+    usd: usd?.months.find((month) => month.key === ledger.key) ?? null,
   }));
 
   return (
@@ -35,15 +42,19 @@ export function MonthStrip({ view }: { view: FinanceView }) {
         title="متابعة الأشهر"
         hint="رصيد كل شهر بنهايته، ويبدأ الشهر التالي بمتبقيه"
         action={
-          <Link to="/stats" className="text-sm font-semibold text-brand-200 hover:text-brand-100">
+          <Link to="/stats" className="shrink-0 text-[0.82rem] font-bold text-brand-200 hover:text-brand-100">
             التفاصيل
           </Link>
         }
       />
 
-      <ol className="-mx-1 flex snap-x gap-2.5 overflow-x-auto px-1 pb-1" aria-label="آخر ستة أشهر">
+      <ol
+        ref={strip}
+        aria-label="آخر ستة أشهر"
+        className="scroll-x -mx-[18px] gap-2.5 px-[18px] pb-0.5 lg:mx-0 lg:grid lg:grid-cols-2 lg:px-0 2xl:grid-cols-3"
+      >
         {items.map(({ ledger, previous, usd: usdLedger }) => (
-          <li key={ledger.key} className="snap-start">
+          <li key={ledger.key} className="flex w-[152px] shrink-0 lg:w-auto">
             <MonthChip
               ledger={ledger}
               delta={previous ? ledger.closing - previous.closing : null}
@@ -71,29 +82,27 @@ function MonthChip({
   selected: boolean;
   onSelect: () => void;
 }) {
-  const showUsd = usd !== null && (usd.opening !== 0 || usd.closing !== 0);
-
   return (
     <button
       type="button"
       onClick={onSelect}
       aria-current={selected ? 'date' : undefined}
       className={cx(
-        'grid min-w-[9.5rem] gap-1.5 rounded-2xl border p-3.5 text-start transition-colors',
+        'press flex w-full min-w-0 flex-col gap-1 rounded-2xl border p-3 text-start',
         selected ? 'border-brand-300/50 bg-brand-300/12' : 'border-white/10 bg-black/15 hover:bg-white/5',
       )}
     >
-      <span className="text-xs font-medium text-subtle">{shortMonth(ledger.key)}</span>
-      <span className={cx('num text-sm font-bold', ledger.closing < 0 ? 'text-over' : 'text-ink')}>
-        <Money value={ledger.closing} currency={BASE_CURRENCY} />
+      <span className="text-xs text-subtle">{monthLabel(ledger.key)}</span>
+      <span className={cx('w-full font-bold', ledger.closing < 0 && 'text-over')}>
+        <FitMoney value={ledger.closing} currency={BASE_CURRENCY} size="0.9rem" />
       </span>
-      {showUsd && usd ? (
-        <span className={cx('num text-xs', usd.closing < 0 ? 'text-over' : 'text-ink-2')}>
-          <Money value={usd.closing} currency={USD} />
+      {usd && (usd.opening !== 0 || usd.closing !== 0) ? (
+        <span className={cx('w-full', usd.closing < 0 ? 'text-over' : 'text-ink-2')}>
+          <FitMoney value={usd.closing} currency={USD} size="0.78rem" />
         </span>
       ) : null}
       {delta !== null ? (
-        <span dir="ltr" className={cx('num text-xs font-semibold', delta >= 0 ? 'text-brand-300' : 'text-rose-300')}>
+        <span dir="ltr" className={cx('mt-auto self-start text-xs font-bold', delta >= 0 ? 'text-brand-300' : 'text-rose-300')}>
           {delta >= 0 ? '▲' : '▼'} {formatMoney(Math.abs(delta))}
         </span>
       ) : null}

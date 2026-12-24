@@ -4,6 +4,4 @@ export const APP_SETTINGS = {
   baseCurrency: 'ليرة سورية',
   // العملات التي يقبلها الإدخال
   currencies: ['ليرة سورية', 'دولار'] as const,
-  // لهجة التعرف على الصوت
-  speechLang: 'ar-SY',
 } as const;

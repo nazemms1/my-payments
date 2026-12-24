@@ -1,6 +1,6 @@
 // التعرف على الصوت بالعربية السورية، بالواجهة المعيارية Web Speech API
 import { useEffect, useRef, useState } from 'react';
-import { APP_SETTINGS } from '../../config/app';
+import { nextSpeechLang, SPEECH_LANGS, speechErrorMessage } from '../../lib/speech';
 
 // تعريفات الحد الأدنى التي نستخدمها من الواجهة (غير موجودة في كل مكتبات TypeScript)
 interface SpeechAlternative {
@@ -35,13 +35,6 @@ export function getSpeechCtor(): SpeechCtor | null {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
-const SPEECH_ERRORS: Record<string, string> = {
-  'not-allowed': 'لم تُمنح صلاحية الميكروفون. اسمح به من إعدادات المتصفح.',
-  'service-not-allowed': 'خدمة التعرف على الصوت غير مسموحة في هذا المتصفح.',
-  'audio-capture': 'لم يتم العثور على ميكروفون.',
-  network: 'التعرف على الصوت يحتاج اتصالاً بالإنترنت.',
-};
-
 export interface SpeechOptions {
   /** true: يبقى الاستماع حتى يوقفه المستخدم. false: تنتهي الجلسة بعد عبارة واحدة */
   continuous: boolean;
@@ -70,6 +63,7 @@ export function useSpeech({ continuous, onFinal }: SpeechOptions): SpeechControl
   const [error, setError] = useState<string | null>(null);
 
   const recognizer = useRef<SpeechRecognitionLike | null>(null);
+  const lang = useRef<string>(SPEECH_LANGS[0]);
   const active = useRef(false);
   const startedAt = useRef(0);
   const quickEnds = useRef(0);
@@ -89,13 +83,14 @@ export function useSpeech({ continuous, onFinal }: SpeechOptions): SpeechControl
     }
 
     const rec = new Ctor();
-    rec.lang = APP_SETTINGS.speechLang;
+    rec.lang = lang.current;
     rec.continuous = continuous;
     rec.interimResults = true;
     recognizer.current = rec;
     active.current = true;
     startedAt.current = Date.now();
     let failed = false;
+    let switchedLang = false;
 
     rec.onstart = () => {
       if (rec !== recognizer.current) return;
@@ -118,9 +113,16 @@ export function useSpeech({ continuous, onFinal }: SpeechOptions): SpeechControl
       if (rec !== recognizer.current) return;
       // no-speech وaborted لا تعنيان فشلاً، فـ onend يتولى الأمر
       if (event.error === 'no-speech' || event.error === 'aborted') return;
+      const fallback = event.error === 'language-not-supported' ? nextSpeechLang(lang.current) : null;
+      if (fallback) {
+        // المتصفح لا يعرف هذه اللهجة: نعيد المحاولة بالتالية بعد أن تنتهي الجلسة
+        lang.current = fallback;
+        switchedLang = true;
+        return;
+      }
       failed = true;
       active.current = false;
-      setError(SPEECH_ERRORS[event.error] ?? 'حدث خطأ في التسجيل الصوتي');
+      setError(speechErrorMessage(event.error));
     };
 
     rec.onend = () => {
@@ -128,6 +130,11 @@ export function useSpeech({ continuous, onFinal }: SpeechOptions): SpeechControl
       recognizer.current = null;
       setListening(false);
       setInterim('');
+
+      if (switchedLang && active.current) {
+        launch();
+        return;
+      }
 
       quickEnds.current = Date.now() - startedAt.current < 1500 ? quickEnds.current + 1 : 0;
       if (!active.current || failed) return;

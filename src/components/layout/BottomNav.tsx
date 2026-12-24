@@ -1,61 +1,61 @@
 import { NavLink } from 'react-router-dom';
 import { Plus } from 'lucide-react';
-import { cx } from '../../lib/cx';
 import { useSheets } from '../../features/sheets/SheetsProvider';
-import { NAV_ITEMS } from './navItems';
+import { useFinance } from '../../finance/FinanceProvider';
+import { cx } from '../../lib/cx';
+import { NAV_ITEMS, type NavItem } from './navItems';
 
-/**
- * الشريط السفلي للجوال: جزء من الشاشة لا يطفو فوق المحتوى. نصف الروابط قبل زر الإضافة
- * الدائري في المنتصف، ونصفها بعده، ومؤشر الصفحة الحالية دائرة خلف الأيقونة.
- */
+/** الشريط السفلي للجوال: لوح عائم فوق المحتوى، صفحتان على كل جانب، وزر إضافة مرتفع في المنتصف */
 export function BottomNav() {
   const { openTransaction } = useSheets();
-  const half = Math.ceil(NAV_ITEMS.length / 2);
-  const left = NAV_ITEMS.slice(0, half);
-  const right = NAV_ITEMS.slice(half);
-
-  const tab = (item: (typeof NAV_ITEMS)[number]) => (
-    <NavLink
-      key={item.to}
-      to={item.to}
-      end={item.end}
-      className="flex min-w-0 flex-col items-center justify-center gap-0.5 py-1 text-[11px] font-medium"
-    >
-      {({ isActive }) => (
-        <>
-          <span
-            className={cx(
-              'grid h-8 w-14 place-items-center rounded-full transition-colors',
-              isActive ? 'bg-brand-300/15 text-brand-200' : 'text-muted',
-            )}
-          >
-            <item.icon size={20} aria-hidden="true" />
-          </span>
-          <span className={cx('truncate', isActive ? 'text-brand-200' : 'text-muted')}>{item.label}</span>
-        </>
-      )}
-    </NavLink>
-  );
+  const { loading } = useFinance();
 
   return (
     <nav
       aria-label="التنقل الرئيسي"
-      className="app-chrome relative z-40 shrink-0 border-t border-white/10 bg-brand-950/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden"
+      className="app-chrome pointer-events-none absolute inset-x-0 bottom-0 z-40 bg-linear-to-t from-app from-35% to-transparent px-3.5 pb-[calc(10px+env(safe-area-inset-bottom))] pt-9 lg:hidden"
     >
-      <div className="grid h-16 grid-cols-[1fr_1fr_auto_1fr_1fr] items-center px-2">
-        {left.map(tab)}
-        <div className="flex justify-center">
-          <button
-            type="button"
-            aria-label="إضافة عملية"
-            onClick={() => openTransaction()}
-            className="-mt-7 grid size-14 place-items-center rounded-full bg-brand-300 text-brand-950 shadow-[0_12px_28px_-10px_rgba(52,211,153,0.9)] ring-4 ring-brand-950 transition-transform active:scale-95"
-          >
-            <Plus size={26} strokeWidth={2.4} />
-          </button>
-        </div>
-        {right.map(tab)}
+      <div className="pointer-events-auto mx-auto grid h-[68px] max-w-lg grid-cols-[1fr_1fr_76px_1fr_1fr] items-center rounded-[28px] border border-line bg-surface px-1.5 shadow-[0_10px_24px_rgb(0_0_0/0.4)]">
+        {NAV_ITEMS.slice(0, 2).map((item) => (
+          <Tab key={item.to} item={item} />
+        ))}
+        {/* لا إضافة قبل اكتمال التحميل */}
+        <button
+          type="button"
+          aria-label="إضافة عملية"
+          title="إضافة عملية"
+          disabled={loading}
+          onClick={() => openTransaction()}
+          className="press mx-auto grid size-16 -translate-y-5 place-items-center rounded-full bg-linear-to-bl from-brand-300 to-brand-500 text-brand-950 shadow-[0_8px_20px_rgb(16_185_129/0.4)] ring-[5px] ring-app disabled:opacity-60"
+        >
+          <Plus size={32} strokeWidth={2.4} aria-hidden="true" />
+        </button>
+        {NAV_ITEMS.slice(2).map((item) => (
+          <Tab key={item.to} item={item} />
+        ))}
       </div>
     </nav>
+  );
+}
+
+function Tab({ item }: { item: NavItem }) {
+  return (
+    <NavLink to={item.to} end={item.end} className="press grid min-w-0 justify-items-center gap-0.5 rounded-2xl py-1.5">
+      {({ isActive }) => (
+        <>
+          <span
+            className={cx(
+              'grid h-[30px] w-[52px] place-items-center rounded-full transition-colors',
+              isActive ? 'bg-brand-300/18 text-brand-200' : 'text-subtle',
+            )}
+          >
+            <item.icon size={22} strokeWidth={isActive ? 2.4 : 1.9} aria-hidden="true" />
+          </span>
+          <span className={cx('max-w-full truncate text-[0.72rem] leading-tight', isActive ? 'font-bold text-brand-200' : 'font-medium text-subtle')}>
+            {item.label}
+          </span>
+        </>
+      )}
+    </NavLink>
   );
 }

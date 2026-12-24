@@ -3,17 +3,32 @@ import { cx } from '../../lib/cx';
 import type { Tone } from './ProgressBar';
 
 const TONES: Record<Tone, string> = {
-  ok: 'bg-brand-400/15 text-brand-200 ring-brand-400/30',
-  warn: 'bg-savings/15 text-savings ring-savings/30',
-  danger: 'bg-borrowed/15 text-borrowed ring-borrowed/30',
-  over: 'bg-over/15 text-rose-300 ring-over/30',
-  brand: 'bg-brand-300/15 text-brand-200 ring-brand-300/30',
-  neutral: 'bg-white/8 text-muted ring-white/15',
+  ok: 'border-brand-400/40 bg-brand-400/16 text-brand-400',
+  warn: 'border-savings/40 bg-savings/16 text-savings',
+  danger: 'border-borrowed/40 bg-borrowed/16 text-borrowed',
+  over: 'border-over/40 bg-over/16 text-rose-300',
+  brand: 'border-brand-300/40 bg-brand-300/16 text-brand-300',
+  neutral: 'border-subtle/40 bg-subtle/16 text-muted',
 };
 
-export function StatusPill({ tone = 'neutral', children }: { tone?: Tone; children: ReactNode }) {
+/** فوق البطاقة الخضراء تحتاج الكبسولة خلفية داكنة ونصاً أفتح كي تُقرأ */
+const HERO_TONES: Record<Tone, string> = {
+  ok: 'border-brand-200/50 bg-black/25 text-brand-100',
+  warn: 'border-savings/60 bg-black/30 text-amber-200',
+  danger: 'border-borrowed/60 bg-black/30 text-orange-200',
+  over: 'border-rose-300/60 bg-black/30 text-rose-200',
+  brand: 'border-brand-200/50 bg-black/25 text-brand-100',
+  neutral: 'border-white/30 bg-black/25 text-white',
+};
+
+export function StatusPill({ tone = 'neutral', onHero = false, children }: { tone?: Tone; onHero?: boolean; children: ReactNode }) {
   return (
-    <span className={cx('inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1', TONES[tone])}>
+    <span
+      className={cx(
+        'inline-flex shrink-0 items-center rounded-full border px-3 py-1 text-xs font-bold leading-normal',
+        (onHero ? HERO_TONES : TONES)[tone],
+      )}
+    >
       {children}
     </span>
   );

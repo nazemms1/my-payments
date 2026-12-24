@@ -1,5 +1,4 @@
-import { Segmented, invalidClass } from '../../components/ui';
-import { cx } from '../../lib/cx';
+import { Segmented } from '../../components/ui';
 import { BASE_CURRENCY, USD } from '../../lib/finance';
 
 /** خيار "أخرى" لا يُحفظ كعملة، وإنما يفتح حقلاً نصياً لاسم العملة */
@@ -34,9 +33,9 @@ export function CurrencyPicker({ id, label, value, onChange, error }: CurrencyPi
 
   return (
     <div className="grid min-w-0 gap-2">
-      <span className="text-sm font-medium text-ink-2">{label}</span>
       <Segmented
         label={label}
+        showLabel
         value={selected}
         options={OPTIONS}
         onChange={(next) => onChange(next === OTHER ? '' : next)}
@@ -51,7 +50,7 @@ export function CurrencyPicker({ id, label, value, onChange, error }: CurrencyPi
           aria-invalid={Boolean(error)}
           value={value}
           onChange={(event) => onChange(event.target.value)}
-          className={cx('field-input', invalidClass(error))}
+          className="field-input"
         />
       ) : null}
       {error ? (

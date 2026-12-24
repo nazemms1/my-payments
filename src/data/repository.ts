@@ -4,20 +4,24 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   serverTimestamp,
   setDoc,
   Timestamp,
   updateDoc,
   writeBatch,
+  type DocumentData,
 } from 'firebase/firestore';
 import { db } from '../config/firebase';
 import { BASE_CURRENCY, cashEntryAction, USD } from '../lib/finance';
+import type { ReminderSettings } from '../lib/reminder';
 import type { TransactionInput } from '../lib/transactionForm';
 import type { Debt, DebtDirection, PlanSettings, Pocket, Transaction } from '../types';
 
 const txCol = (uid: string) => collection(db, 'users', uid, 'transactions');
 const debtCol = (uid: string) => collection(db, 'users', uid, 'debts');
 const planRef = (uid: string) => doc(db, 'users', uid, 'settings', 'plan');
+const reminderRef = (uid: string) => doc(db, 'users', uid, 'settings', 'reminder');
 
 /** حقول العملية كما تُكتب في المستند */
 function transactionFields(input: TransactionInput) {
@@ -234,4 +238,16 @@ export async function savePlanSettings(uid: string, settings: PlanSettings): Pro
     },
     { merge: true },
   );
+}
+
+// ---------- التذكير اليومي ----------
+
+/** تفضيل التذكير المشترك مع تطبيق الموبايل، أو null إن لم يُنشأ بعد */
+export async function loadReminder(uid: string): Promise<DocumentData | null> {
+  const snap = await getDoc(reminderRef(uid));
+  return snap.exists() ? snap.data() : null;
+}
+
+export async function saveReminder(uid: string, { enabled, hour, minute }: ReminderSettings): Promise<void> {
+  await setDoc(reminderRef(uid), { enabled, hour, minute, updatedAt: serverTimestamp() }, { merge: true });
 }

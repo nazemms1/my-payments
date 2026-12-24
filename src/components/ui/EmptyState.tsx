@@ -1,10 +1,15 @@
 import type { ReactNode } from 'react';
+import { Inbox } from 'lucide-react';
 
-export function EmptyState({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+/** حالة فارغة: أيقونة ورسالة، وإجراء اختياري يخرج منها */
+export function EmptyState({ message, action }: { message: string; action?: ReactNode }) {
   return (
-    <div className="grid justify-items-center gap-3 py-8 text-center">
-      <span className="grid size-12 place-items-center rounded-2xl bg-white/5 text-brand-300">{icon}</span>
-      <p className="max-w-sm text-sm text-muted">{children}</p>
+    <div className="grid justify-items-center gap-3 py-7 text-center">
+      <span className="grid size-13 place-items-center rounded-[18px] bg-raised text-muted" aria-hidden="true">
+        <Inbox size={26} strokeWidth={1.75} />
+      </span>
+      <p className="max-w-sm text-[0.9rem] text-muted">{message}</p>
+      {action}
     </div>
   );
 }

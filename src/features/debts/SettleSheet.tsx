@@ -61,7 +61,6 @@ export function SettleSheet({ debt, onClose }: { debt: DebtView; onClose: () => 
 
   return (
     <Sheet
-      open
       title="تسجيل سداد"
       onClose={onClose}
       footer={
@@ -69,7 +68,7 @@ export function SettleSheet({ debt, onClose }: { debt: DebtView; onClose: () => 
           <Button variant="ghost" onClick={() => setAmount(String(remaining))} disabled={busy}>
             سداد كامل
           </Button>
-          <Button block onClick={save} disabled={busy}>
+          <Button block onClick={save} loading={busy}>
             تسجيل السداد
           </Button>
         </div>
@@ -115,7 +114,7 @@ export function SettleSheet({ debt, onClose }: { debt: DebtView; onClose: () => 
 
         {lent ? null : (
           <div className="grid gap-2">
-            <Segmented label="مصدر مبلغ السداد" value={pocket} options={POCKET_OPTIONS} onChange={setPocket} />
+            <Segmented label="مصدر مبلغ السداد" showLabel value={pocket} options={POCKET_OPTIONS} onChange={setPocket} />
             {pocket === 'savings' ? (
               <p className={overSavings ? 'text-xs font-medium text-rose-300' : 'text-xs text-subtle'}>
                 المتاح في المدخرات: <Money value={availableInSavings} currency={debt.currency} className="text-ink-2" />

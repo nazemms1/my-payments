@@ -128,12 +128,11 @@ export function VoiceSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet
-      open
       title="تسجيل صوتي"
       onClose={onClose}
       wide
       footer={
-        <Button block onClick={save} disabled={busy || drafts.length === 0}>
+        <Button block onClick={save} loading={busy} disabled={drafts.length === 0}>
           {drafts.length === 0
             ? 'لا توجد عمليات بعد'
             : `حفظ ${drafts.length} ${drafts.length === 1 ? 'عملية' : 'عمليات'}`}
@@ -213,7 +212,7 @@ function DraftCard({
   return (
     <article
       className={cx(
-        'glass grid gap-4 p-4',
+        'card grid gap-4 p-4',
         draft.error && 'border-over/50 ring-1 ring-over/30',
       )}
       aria-label={`عملية: ${draft.raw}`}
@@ -224,13 +223,13 @@ function DraftCard({
           type="button"
           onClick={onRemove}
           aria-label="حذف هذه العملية"
-          className="icon-btn size-8 shrink-0"
+          className="icon-btn"
         >
           <Trash2 size={15} />
         </button>
       </header>
 
-      <Segmented label="نوع العملية" value={values.type} options={TYPE_OPTIONS} onChange={onType} />
+      <Segmented label="نوع العملية" showLabel value={values.type} options={TYPE_OPTIONS} onChange={onType} />
 
       <div className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] gap-3">
         <Field label="المبلغ" htmlFor={`${id}-amount`}>

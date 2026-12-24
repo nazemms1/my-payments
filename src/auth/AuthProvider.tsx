@@ -1,4 +1,10 @@
-import { onAuthStateChanged, signInWithEmailAndPassword, signOut as firebaseSignOut, type User } from 'firebase/auth';
+import {
+  onAuthStateChanged,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signOut as firebaseSignOut,
+  type User,
+} from 'firebase/auth';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { auth } from '../config/firebase';
 
@@ -7,6 +13,8 @@ interface AuthValue {
   /** true حتى يعرف التطبيق هل هناك جلسة محفوظة */
   loading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
+  /** يرسل رابط إعادة تعيين كلمة المرور إلى البريد */
+  resetPassword: (email: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -32,6 +40,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signIn: async (email, password) => {
         await signInWithEmailAndPassword(auth, email, password);
       },
+      resetPassword: (email) => sendPasswordResetEmail(auth, email),
       signOut: () => firebaseSignOut(auth),
     }),
     [user, loading],

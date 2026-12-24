@@ -78,6 +78,21 @@ service cloud.firestore {
         && request.resource.data.pct is map;
     }
 
+    // تفضيل التذكير اليومي، مشترك بين الموقع وتطبيق الموبايل
+    match /users/{userId}/settings/reminder {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && request.resource.data.keys().hasOnly(['enabled', 'hour', 'minute', 'updatedAt'])
+        && request.resource.data.enabled is bool
+        && request.resource.data.hour is int
+        && request.resource.data.hour >= 0
+        && request.resource.data.hour <= 23
+        && request.resource.data.minute is int
+        && request.resource.data.minute >= 0
+        && request.resource.data.minute <= 59
+        && request.resource.data.get('updatedAt', request.time) is timestamp;
+    }
+
     // الحدود القديمة لكل عملة (تُقرأ للتوافق فقط)
     match /users/{userId}/settings/limits {
       allow read, delete: if isOwner(userId);

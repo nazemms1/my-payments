@@ -92,11 +92,10 @@ export function AdjustBalanceSheet({ currency, recordedCash, recordedSavings, on
 
   return (
     <Sheet
-      open
       title={`تعديل رصيد ${currency}`}
       onClose={onClose}
       footer={
-        <Button block onClick={save} disabled={busy || !valid || !changed}>
+        <Button block onClick={save} loading={busy} disabled={!valid || !changed}>
           {busy ? 'جارٍ الحفظ…' : 'حفظ التسوية'}
         </Button>
       }

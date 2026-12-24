@@ -11,7 +11,7 @@ interface ToastItem {
 }
 
 const ToastContext = createContext<ShowToast | null>(null);
-const DURATION_MS = 3200;
+const DURATION_MS = 3000;
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
@@ -27,15 +27,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-[60] flex flex-col items-center gap-2 px-4 lg:bottom-8">
+      <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-[calc(6.5rem+env(safe-area-inset-bottom))] z-[60] flex flex-col items-center gap-2 px-4 lg:bottom-8">
         {items.map((item) => (
           <div
             key={item.id}
             className={cx(
-              'anim-sheet max-w-md rounded-2xl border px-4 py-2.5 text-sm font-medium shadow-lg backdrop-blur',
+              'anim-sheet max-w-md rounded-2xl border px-4 py-3 text-sm font-medium shadow-[0_12px_32px_rgb(0_0_0/0.45)]',
               item.tone === 'error'
-                ? 'border-over/40 bg-rose-950/90 text-rose-100'
-                : 'border-brand-400/30 bg-brand-900/90 text-brand-50',
+                ? 'border-transparent bg-[#7f1d1d] text-rose-50'
+                : 'border-line bg-raised text-ink',
             )}
           >
             {item.message}

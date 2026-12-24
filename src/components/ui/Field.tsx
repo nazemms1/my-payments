@@ -18,23 +18,18 @@ export function Field({
   children: ReactNode;
 }) {
   return (
-    <div className={cx('grid min-w-0 gap-1.5', className)}>
-      <label htmlFor={htmlFor} className="text-sm font-medium text-ink-2">
+    <div className={cx('grid min-w-0 content-start gap-1.5', className)}>
+      <label htmlFor={htmlFor} className="px-0.5 text-[0.82rem] font-semibold text-ink-2">
         {label}
       </label>
       {children}
       {error ? (
-        <p role="alert" className="text-xs font-medium text-rose-300">
+        <p role="alert" className="px-0.5 text-xs font-medium text-rose-300">
           {error}
         </p>
       ) : hint ? (
-        <p className="text-xs text-subtle">{hint}</p>
+        <p className="px-0.5 text-xs leading-relaxed text-subtle">{hint}</p>
       ) : null}
     </div>
   );
-}
-
-/** حالة الحقل عند وجود خطأ: إطار أحمر، تُضاف إلى صنف الحقل */
-export function invalidClass(error?: string | null): string | undefined {
-  return error ? 'border-over/70 ring-2 ring-over/20' : undefined;
 }

@@ -1,56 +1,79 @@
 import { NavLink } from 'react-router-dom';
-import { Plus, Settings, Wallet } from 'lucide-react';
-import { cx } from '../../lib/cx';
-import { useSheets } from '../../features/sheets/SheetsProvider';
+import { Plus, SlidersHorizontal, Wallet } from 'lucide-react';
 import { useAuth } from '../../auth/AuthProvider';
-import { NAV_ITEMS } from './navItems';
-import { Button } from '../ui';
+import { useSheets } from '../../features/sheets/SheetsProvider';
+import { useFinance } from '../../finance/FinanceProvider';
+import { accountName } from '../../lib/account';
+import { cx } from '../../lib/cx';
+import { fullDayLabel } from '../../lib/format';
+import { BrandMark, Button } from '../ui';
+import { Avatar } from './Avatar';
+import { NAV_ITEMS, type NavItem } from './navItems';
 
-/** القائمة الجانبية على الحاسوب (لوحة عرض ثابتة) */
+/** على الحاسوب تتسع القائمة لما يصله الجوال من البطاقة الرئيسية ومن «ملفي» */
+const DESKTOP_ITEMS: readonly NavItem[] = [
+  ...NAV_ITEMS,
+  { to: '/money', label: 'أموالي', icon: Wallet },
+  { to: '/settings', label: 'الإعدادات', icon: SlidersHorizontal },
+];
+
+/** القائمة الجانبية على الحاسوب */
 export function SideNav() {
   const { openTransaction } = useSheets();
+  const { loading } = useFinance();
   const { user } = useAuth();
 
-  const linkClass = ({ isActive }: { isActive: boolean }) =>
-    cx(
-      'flex items-center gap-3 rounded-2xl px-4 py-2.5 text-sm font-medium transition-colors',
-      isActive ? 'bg-brand-300/15 text-brand-200 ring-1 ring-brand-300/25' : 'text-ink-2 hover:bg-white/5',
-    );
-
   return (
-    <aside className="fixed inset-y-0 start-0 z-30 hidden w-[264px] flex-col gap-6 border-e border-white/10 bg-brand-950/80 p-5 backdrop-blur-xl lg:flex">
-      <div className="flex items-center gap-3 px-2 pt-2">
-        <span className="grid size-10 place-items-center rounded-2xl bg-brand-300 text-brand-950">
-          <Wallet size={20} aria-hidden="true" />
-        </span>
-        <div>
-          <p className="text-base font-bold">مصاريفي</p>
-          <p className="truncate text-xs text-subtle" title={user?.email ?? ''}>
-            {user?.email ?? ''}
-          </p>
+    <aside className="hidden w-[264px] shrink-0 flex-col gap-6 overflow-y-auto border-e border-line-soft bg-surface/70 p-5 lg:flex">
+      <div className="flex items-center gap-3 px-1 pt-1">
+        <BrandMark />
+        <div className="min-w-0">
+          <p className="text-[1.3rem] font-bold leading-tight">مصاريفي</p>
+          <p className="truncate text-[0.78rem] text-muted">{fullDayLabel(new Date())}</p>
         </div>
       </div>
 
-      <Button block onClick={() => openTransaction()}>
+      <Button block disabled={loading} onClick={() => openTransaction()}>
         <Plus size={18} aria-hidden="true" />
         عملية جديدة
       </Button>
 
-      <nav aria-label="التنقل الرئيسي" className="grid gap-1.5">
-        {NAV_ITEMS.map((item) => (
-          <NavLink key={item.to} to={item.to} end={item.end} className={linkClass}>
-            <item.icon size={18} aria-hidden="true" />
+      <nav aria-label="التنقل الرئيسي" className="grid gap-1">
+        {DESKTOP_ITEMS.map((item) => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            end={item.end}
+            className={({ isActive }) =>
+              cx(
+                'flex items-center gap-3 rounded-2xl px-4 py-2.5 transition-colors',
+                isActive ? 'bg-brand-300/16 font-bold text-brand-200' : 'font-medium text-ink-2 hover:bg-white/5',
+              )
+            }
+          >
+            <item.icon size={20} aria-hidden="true" />
             {item.label}
           </NavLink>
         ))}
       </nav>
 
-      <div className="mt-auto">
-        <NavLink to="/settings" className={linkClass}>
-          <Settings size={18} aria-hidden="true" />
-          الإعدادات
-        </NavLink>
-      </div>
+      <NavLink
+        to="/profile"
+        className={({ isActive }) =>
+          cx(
+            'mt-auto flex items-center gap-3 rounded-2xl border p-2.5 transition-colors',
+            isActive ? 'border-brand-300/40 bg-brand-300/12' : 'border-line-soft bg-raised/60 hover:bg-raised',
+          )
+        }
+      >
+        <Avatar className="size-10 text-base" />
+        <span className="min-w-0">
+          <span className="block truncate font-bold" dir="ltr">
+            {accountName(user?.email)}
+          </span>
+          <span className="block text-xs text-muted">ملفي والتذكير اليومي</span>
+        </span>
+      </NavLink>
     </aside>
   );
 }

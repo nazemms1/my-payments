@@ -1,18 +1,18 @@
-import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, PiggyBank, SlidersHorizontal, type LucideIcon } from 'lucide-react';
-import { cx } from '../../lib/cx';
-import { formatMoney, toBase, USD, BASE_CURRENCY } from '../../lib/finance';
+import { ArrowDown, ArrowLeftRight, ArrowUp, PiggyBank, SlidersHorizontal, type LucideIcon } from 'lucide-react';
 import { Money } from '../../components/ui';
+import { cx } from '../../lib/cx';
+import { BASE_CURRENCY, formatMoney, toBase, USD } from '../../lib/finance';
 import type { Transaction, TxType } from '../../types';
 
-const META: Record<TxType, { icon: LucideIcon; bg: string; text: string; sign: string }> = {
-  income: { icon: ArrowDownLeft, bg: 'bg-income/15 text-income', text: 'text-income', sign: '+' },
-  expense: { icon: ArrowUpRight, bg: 'bg-expense/15 text-expense', text: 'text-expense', sign: '−' },
-  savings: { icon: PiggyBank, bg: 'bg-savings/15 text-savings', text: 'text-savings', sign: '' },
-  exchange: { icon: ArrowLeftRight, bg: 'bg-brand-300/15 text-brand-200', text: 'text-brand-200', sign: '−' },
-  adjustment: { icon: SlidersHorizontal, bg: 'bg-white/10 text-ink-2', text: 'text-ink-2', sign: '' },
+const META: Record<TxType, { icon: LucideIcon; tile: string; text: string; sign: string }> = {
+  income: { icon: ArrowDown, tile: 'bg-income/15 text-income', text: 'text-income', sign: '+' },
+  expense: { icon: ArrowUp, tile: 'bg-expense/15 text-expense', text: 'text-expense', sign: '−' },
+  savings: { icon: PiggyBank, tile: 'bg-savings/15 text-savings', text: 'text-savings', sign: '' },
+  exchange: { icon: ArrowLeftRight, tile: 'bg-brand-300/15 text-brand-200', text: 'text-brand-200', sign: '−' },
+  adjustment: { icon: SlidersHorizontal, tile: 'bg-white/10 text-ink-2', text: 'text-ink-2', sign: '' },
 };
 
-/** صف عملية: نوعها، وصفها، ومبلغها مع مكافئه بالليرة إن كان بالدولار */
+/** صف عملية: نوعها، وصفها، ومبلغها مع مكافئه بالليرة إن كان بالدولار. الفاصل بين الصفوف يبدأ بعد الأيقونة */
 export function TransactionRow({ tx, onClick }: { tx: Transaction; onClick: () => void }) {
   const meta = META[tx.type];
   const Icon = meta.icon;
@@ -46,24 +46,27 @@ export function TransactionRow({ tx, onClick }: { tx: Transaction; onClick: () =
     <button
       type="button"
       onClick={onClick}
-      className="flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-start transition-colors hover:bg-white/5"
+      className="group flex w-full items-center gap-3 rounded-2xl px-2.5 text-start transition-colors hover:bg-white/4 active:bg-white/6"
     >
-      <span className={cx('grid size-10 shrink-0 place-items-center rounded-xl', meta.bg)} aria-hidden="true">
-        <Icon size={18} />
+      <span className={cx('grid size-[42px] shrink-0 place-items-center rounded-[13px]', meta.tile)} aria-hidden="true">
+        <Icon size={20} />
       </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate font-semibold">{title}</span>
-        <span className="block truncate text-xs text-subtle">{details}</span>
-      </span>
-      <span className="shrink-0 text-end">
-        <span className={cx('num block whitespace-nowrap font-semibold', meta.text)} dir="ltr">
-          {sign}
-          {formatMoney(tx.amount)}
-          <small className="ms-1 text-[0.72em] font-medium text-muted">{tx.currency}</small>
+      <span className="flex min-w-0 flex-1 items-center gap-3 border-b border-line-soft py-2.5 group-last:border-transparent">
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-bold leading-snug">{title}</span>
+          <span className="block truncate text-xs leading-relaxed text-subtle">{details}</span>
         </span>
-        {equivalent !== null ? (
-          <Money value={equivalent} currency={BASE_CURRENCY} className="text-xs text-subtle" />
-        ) : null}
+        <span className="shrink-0 text-end">
+          <span className={cx('block whitespace-nowrap font-bold leading-snug', meta.text)} dir="ltr">
+            {sign}
+            <Money value={tx.amount} currency={tx.currency} className="align-bottom" />
+          </span>
+          {equivalent !== null ? (
+            <span className="block text-xs text-subtle">
+              <Money value={equivalent} currency={BASE_CURRENCY} />
+            </span>
+          ) : null}
+        </span>
       </span>
     </button>
   );

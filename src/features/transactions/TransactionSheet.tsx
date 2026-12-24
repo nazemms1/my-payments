@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeftRight, Copy, Mic, MicOff, Trash2, Wand2 } from 'lucide-react';
 import { APP_SETTINGS } from '../../config/app';
-import { Button, Field, IconButton, Money, Segmented, Sheet, invalidClass, useToast } from '../../components/ui';
+import { Button, Field, IconButton, Money, Segmented, Sheet, useToast } from '../../components/ui';
 import { useFinance } from '../../finance/FinanceProvider';
 import { createTransaction, deleteTransaction, updateTransaction } from '../../data/repository';
 import { dataErrorMessage } from '../../lib/errors';
@@ -295,7 +295,6 @@ export function TransactionSheet({ editing, initialType, initialItem, onClose }:
 
   return (
     <Sheet
-      open
       title={target ? 'تعديل عملية' : 'عملية جديدة'}
       onClose={onClose}
       wide
@@ -308,7 +307,7 @@ export function TransactionSheet({ editing, initialType, initialItem, onClose }:
                 <Button variant="ghost" onClick={() => setConfirmDelete(false)} disabled={busy}>
                   تراجع
                 </Button>
-                <Button variant="danger" onClick={remove} disabled={busy}>
+                <Button variant="danger" onClick={remove} loading={busy}>
                   نعم، احذف
                 </Button>
               </div>
@@ -322,13 +321,13 @@ export function TransactionSheet({ editing, initialType, initialItem, onClose }:
                 <Copy size={16} aria-hidden="true" />
                 نسخ
               </Button>
-              <Button block onClick={save} disabled={busy}>
+              <Button block onClick={save} loading={busy}>
                 {busy ? 'جارٍ الحفظ…' : 'حفظ التعديل'}
               </Button>
             </div>
           )
         ) : (
-          <Button block onClick={save} disabled={busy}>
+          <Button block onClick={save} loading={busy}>
             {busy ? 'جارٍ الحفظ…' : 'حفظ العملية'}
           </Button>
         )
@@ -351,7 +350,7 @@ export function TransactionSheet({ editing, initialType, initialItem, onClose }:
                 disabled={!speech.supported}
                 aria-label={speech.listening ? 'إيقاف التسجيل' : 'ابدأ التسجيل الصوتي'}
                 className={cx(
-                  'grid size-11 shrink-0 place-items-center rounded-full transition',
+                  'grid size-[46px] shrink-0 place-items-center rounded-full transition',
                   speech.listening ? 'bg-over text-white ring-4 ring-over/30' : 'bg-brand-300 text-brand-950 disabled:opacity-40',
                 )}
               >
@@ -383,7 +382,7 @@ export function TransactionSheet({ editing, initialType, initialItem, onClose }:
                   }
                 }}
                 placeholder="أو اكتب الجملة هنا ثم اضغط Enter"
-                className={cx(inputClass, 'h-10 py-2 text-sm')}
+                className={inputClass}
               />
               <IconButton label="تعبئة الحقول من النص" onClick={() => applyText(transcript)} disabled={!transcript.trim()}>
                 <Wand2 size={16} />
@@ -392,11 +391,12 @@ export function TransactionSheet({ editing, initialType, initialItem, onClose }:
           </section>
         ) : null}
 
-        <Segmented label="نوع العملية" value={values.type} options={TYPE_OPTIONS} onChange={changeType} />
+        <Segmented label="نوع العملية" showLabel value={values.type} options={TYPE_OPTIONS} onChange={changeType} />
 
         {isSavings ? (
           <Segmented
             label="اتجاه التحويل"
+            showLabel
             value={values.direction}
             options={DIRECTION_OPTIONS}
             onChange={(direction) => update('direction', direction)}
@@ -406,6 +406,7 @@ export function TransactionSheet({ editing, initialType, initialItem, onClose }:
         {isAdjustment ? (
           <Segmented
             label="اتجاه التسوية"
+            showLabel
             value={values.direction}
             options={ADJUSTMENT_OPTIONS}
             onChange={(direction) => update('direction', direction)}
@@ -430,7 +431,7 @@ export function TransactionSheet({ editing, initialType, initialItem, onClose }:
             aria-invalid={Boolean(errors.amount)}
             value={values.amount}
             onChange={(event) => update('amount', event.target.value)}
-            className={cx(inputClass, 'num h-14 text-2xl font-bold', invalidClass(errors.amount))}
+            className={cx(inputClass, 'num h-14 text-2xl font-bold')}
           />
         </Field>
 
@@ -445,7 +446,7 @@ export function TransactionSheet({ editing, initialType, initialItem, onClose }:
 
         {isExpense ? (
           <div className="grid gap-2">
-            <Segmented label="مصدر المبلغ" value={values.pocket} options={POCKET_OPTIONS} onChange={(pocket) => update('pocket', pocket)} />
+            <Segmented label="مصدر المبلغ" showLabel value={values.pocket} options={POCKET_OPTIONS} onChange={(pocket) => update('pocket', pocket)} />
             {fromSavings ? <AvailableNote currency={currency} available={available} over={overAvailable} /> : null}
           </div>
         ) : null}
@@ -476,7 +477,7 @@ export function TransactionSheet({ editing, initialType, initialItem, onClose }:
               aria-invalid={Boolean(errors.rate)}
               value={values.rate}
               onChange={(event) => update('rate', event.target.value)}
-              className={cx(inputClass, 'num', invalidClass(errors.rate))}
+              className={cx(inputClass, 'num')}
             />
           </Field>
         ) : null}
@@ -507,7 +508,7 @@ export function TransactionSheet({ editing, initialType, initialItem, onClose }:
               aria-invalid={Boolean(errors.toAmount)}
               value={values.toAmount}
               onChange={(event) => update('toAmount', event.target.value)}
-              className={cx(inputClass, 'num', invalidClass(errors.toAmount))}
+              className={cx(inputClass, 'num')}
             />
           </Field>
         ) : null}
@@ -531,7 +532,7 @@ export function TransactionSheet({ editing, initialType, initialItem, onClose }:
                 aria-invalid={Boolean(errors.toAmount)}
                 value={values.toAmount}
                 onChange={(event) => update('toAmount', event.target.value)}
-                className={cx(inputClass, 'num', invalidClass(errors.toAmount))}
+                className={cx(inputClass, 'num')}
               />
             </Field>
             <CurrencyPicker
@@ -563,7 +564,7 @@ export function TransactionSheet({ editing, initialType, initialItem, onClose }:
                 aria-invalid={Boolean(errors.toAmount)}
                 value={values.toAmount}
                 onChange={(event) => update('toAmount', event.target.value)}
-                className={cx(inputClass, 'num', invalidClass(errors.toAmount))}
+                className={cx(inputClass, 'num')}
               />
             </Field>
             <CurrencyPicker
@@ -589,19 +590,19 @@ export function TransactionSheet({ editing, initialType, initialItem, onClose }:
                 aria-invalid={Boolean(errors.item)}
                 value={values.item}
                 onChange={(event) => typeItem(event.target.value)}
-                className={cx(inputClass, invalidClass(errors.item))}
+                className={inputClass}
               />
             </Field>
 
             {recentItems.length > 0 ? (
-              <div role="group" aria-label="مخصصات سابقة" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+              <div role="group" aria-label="مخصصات سابقة" className="scroll-x -mx-4 -my-1 gap-2 px-4 py-1">
                 {recentItems.map((item) => {
                   const active = currentItemKey !== '' && itemKey(item.name) === currentItemKey;
                   return (
                     <button
                       key={itemKey(item.name)}
                       type="button"
-                      className="chip shrink-0"
+                      className="chip"
                       aria-pressed={active}
                       onClick={() => typeItem(item.name)}
                     >
@@ -616,7 +617,7 @@ export function TransactionSheet({ editing, initialType, initialItem, onClose }:
           </section>
         ) : null}
 
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-2 gap-3">
           <Field label="التصنيف" htmlFor="tx-category">
             <select
               id="tx-category"
@@ -638,7 +639,7 @@ export function TransactionSheet({ editing, initialType, initialItem, onClose }:
               aria-invalid={Boolean(errors.date)}
               value={values.date}
               onChange={(event) => update('date', event.target.value)}
-              className={cx(inputClass, invalidClass(errors.date))}
+              className={inputClass}
             />
           </Field>
         </div>

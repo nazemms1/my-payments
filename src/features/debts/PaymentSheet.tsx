@@ -51,11 +51,10 @@ export function PaymentSheet({ payment, onClose }: { payment: Transaction; onClo
 
   return (
     <Sheet
-      open
       title="سداد دين"
       onClose={onClose}
       footer={
-        <Button block onClick={save} disabled={busy || !paysOut || !changed}>
+        <Button block onClick={save} loading={busy} disabled={!paysOut || !changed}>
           {busy ? 'جارٍ الحفظ…' : 'حفظ مصدر السداد'}
         </Button>
       }
@@ -70,7 +69,7 @@ export function PaymentSheet({ payment, onClose }: { payment: Transaction; onClo
 
         {paysOut ? (
           <div className="grid gap-2">
-            <Segmented label="مصدر السداد" value={pocket} options={POCKET_OPTIONS} onChange={setPocket} />
+            <Segmented label="مصدر السداد" showLabel value={pocket} options={POCKET_OPTIONS} onChange={setPocket} />
             <p className={over ? 'text-xs font-medium text-rose-300' : 'text-xs text-subtle'} aria-live="polite">
               المتاح {pocket === 'cash' ? 'في المحفظة' : 'في المدخرات'}: <Money value={available} currency={currency} className="text-ink-2" />
               {over ? ' · المبلغ أكبر من المتاح' : ''}

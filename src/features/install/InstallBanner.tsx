@@ -17,13 +17,11 @@ export function InstallBanner() {
   };
 
   return (
-    <section className="glass flex flex-wrap items-center justify-between gap-3 p-4" aria-label="تثبيت التطبيق">
+    <section className="card flex flex-wrap items-center justify-between gap-3 p-3.5" aria-label="تثبيت التطبيق">
       <div className="min-w-0">
-        <p className="font-semibold">ثبّت مصاريفي على جهازك</p>
-        <p className="mt-0.5 text-sm text-subtle">
-          {canInstall
-            ? 'وصول أسرع وتجربة كاملة الشاشة.'
-            : 'على iPhone: اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية».'}
+        <p className="font-bold">ثبّت مصاريفي على جهازك</p>
+        <p className="mt-0.5 text-[0.82rem] text-muted">
+          {canInstall ? 'وصول أسرع وتجربة كاملة الشاشة.' : 'على iPhone: اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية».'}
         </p>
       </div>
       <div className="flex items-center gap-2">

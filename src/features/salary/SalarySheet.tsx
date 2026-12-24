@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, CurrencyList, Field, Money, Sheet, useToast } from '../../components/ui';
+import { Button, ConfirmDialog, CurrencyList, Field, Money, Sheet, useToast } from '../../components/ui';
 import { useFinance } from '../../finance/FinanceProvider';
 import { deleteTransaction, saveSalary } from '../../data/repository';
 import { dataErrorMessage } from '../../lib/errors';
@@ -17,6 +17,7 @@ export function SalarySheet({ editing, onClose }: { editing: Transaction | null;
   const { uid, view, transactions, month, setMonth } = useFinance();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
 
   // آخر سعر قبض فعلي سُجّل، ليكون الاقتراح الأولي أقرب للواقع من سعر الموقع
   const lastRate = transactions.find((t) => t.isSalary && t.rate && t.id !== editing?.id)?.rate ?? null;
@@ -56,7 +57,8 @@ export function SalarySheet({ editing, onClose }: { editing: Transaction | null;
   };
 
   const remove = async () => {
-    if (!editing || !window.confirm('حذف تسجيل راتب هذا الشهر؟')) return;
+    if (!editing) return;
+    setConfirming(false);
     setBusy(true);
     try {
       await deleteTransaction(uid, editing.id);
@@ -69,85 +71,95 @@ export function SalarySheet({ editing, onClose }: { editing: Transaction | null;
   };
 
   return (
-    <Sheet
-      open
-      title={editing ? 'تعديل راتب الشهر' : 'تسجيل راتب الشهر'}
-      onClose={onClose}
-      footer={
-        <div className="flex gap-3">
-          {editing ? (
-            <Button variant="danger" onClick={remove} disabled={busy}>
-              حذف
+    <>
+      <Sheet
+        title={editing ? 'تعديل راتب الشهر' : 'تسجيل راتب الشهر'}
+        onClose={onClose}
+        footer={
+          <div className="flex gap-3">
+            {editing ? (
+              <Button variant="danger" onClick={() => setConfirming(true)} disabled={busy}>
+                حذف
+              </Button>
+            ) : null}
+            <Button block onClick={save} loading={busy}>
+              {editing ? 'حفظ التعديل' : 'تسجيل الراتب'}
             </Button>
-          ) : null}
-          <Button block onClick={save} disabled={busy}>
-            {editing ? 'حفظ التعديل' : 'تسجيل الراتب'}
-          </Button>
-        </div>
-      }
-    >
-      <form
-        className="grid gap-5"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void save();
-        }}
+          </div>
+        }
       >
-        <CurrencyList />
+        <form
+          className="grid gap-5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
+          }}
+        >
+          <CurrencyList />
 
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="الراتب بالدولار" htmlFor="salary-usd">
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="الراتب بالدولار" htmlFor="salary-usd">
+              <input
+                id="salary-usd"
+                type="number"
+                inputMode="decimal"
+                step="any"
+                min="0"
+                placeholder="0"
+                value={usd}
+                onChange={(event) => setUsd(event.target.value)}
+                className={`${inputClass} num text-lg font-semibold`}
+              />
+            </Field>
+            <Field
+              label="سعر القبض (ل.س لكل دولار)"
+              htmlFor="salary-rate"
+              hint={lastRate ? `آخر راتب قُبض بسعر ${lastRate}` : 'السعر الذي قُبض به فعلاً'}
+            >
+              <input
+                id="salary-rate"
+                type="number"
+                inputMode="decimal"
+                step="any"
+                min="0"
+                value={rate}
+                onChange={(event) => setRate(event.target.value)}
+                className={`${inputClass} num text-lg font-semibold`}
+              />
+            </Field>
+          </div>
+
+          <div className="rounded-2xl border border-brand-300/25 bg-brand-300/8 p-4">
+            <p className="text-xs text-subtle">الراتب بالليرة السورية</p>
+            <p className="mt-1 text-2xl font-bold text-brand-200">
+              {total !== null ? <Money value={total} currency={BASE_CURRENCY} /> : '—'}
+            </p>
+            <p className="mt-2 text-xs text-subtle">
+              تقديري الإعدادات: {view.settings.fxRate} ل.س لكل دولار بتاريخ {view.settings.fxDate}. الراتب يُسجَّل بالسعر الذي
+              قُبض به فعلاً.
+            </p>
+          </div>
+
+          <Field label="تاريخ القبض" htmlFor="salary-date">
             <input
-              id="salary-usd"
-              type="number"
-              inputMode="decimal"
-              step="any"
-              min="0"
-              placeholder="0"
-              value={usd}
-              onChange={(event) => setUsd(event.target.value)}
-              className={`${inputClass} num text-lg font-semibold`}
+              id="salary-date"
+              type="date"
+              value={date}
+              onChange={(event) => setDate(event.target.value)}
+              className={inputClass}
             />
           </Field>
-          <Field
-            label="سعر القبض (ل.س لكل دولار)"
-            htmlFor="salary-rate"
-            hint={lastRate ? `آخر راتب قُبض بسعر ${lastRate}` : 'السعر الذي قُبض به فعلاً'}
-          >
-            <input
-              id="salary-rate"
-              type="number"
-              inputMode="decimal"
-              step="any"
-              min="0"
-              value={rate}
-              onChange={(event) => setRate(event.target.value)}
-              className={`${inputClass} num text-lg font-semibold`}
-            />
-          </Field>
-        </div>
-
-        <div className="rounded-2xl border border-brand-300/25 bg-brand-300/8 p-4">
-          <p className="text-xs text-subtle">الراتب بالليرة السورية</p>
-          <p className="mt-1 text-2xl font-bold text-brand-200">
-            {total !== null ? <Money value={total} currency={BASE_CURRENCY} /> : '—'}
-          </p>
-          <p className="mt-2 text-xs text-subtle">
-            تقديري الإعدادات: {view.settings.fxRate} ل.س لكل دولار بتاريخ {view.settings.fxDate}. الراتب يُسجَّل بالسعر الذي
-            قُبض به فعلاً.
-          </p>
-        </div>
-
-        <Field label="تاريخ القبض" htmlFor="salary-date">
-          <input
-            id="salary-date"
-            type="date"
-            value={date}
-            onChange={(event) => setDate(event.target.value)}
-            className={inputClass}
-          />
-        </Field>
-      </form>
-    </Sheet>
+        </form>
+      </Sheet>
+      {confirming ? (
+        <ConfirmDialog
+          title="حذف الراتب"
+          text="حذف تسجيل راتب هذا الشهر؟"
+          confirmLabel="حذف"
+          onConfirm={() => void remove()}
+          onCancel={() => setConfirming(false)}
+        />
+      ) : null}
+    </>
   );
 }

@@ -1,334 +1,330 @@
 import { useMemo, useState } from 'react';
-import { Plus, Search, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ListFilter, PiggyBank, Plus, Search, X, type LucideIcon } from 'lucide-react';
 import { MonthBar } from '../../components/layout/MonthBar';
-import { Button, Card, IconButton, Money } from '../../components/ui';
+import { Button, Card, Chips, EmptyState, FitMoney, Sheet, StatBox } from '../../components/ui';
 import { useFinance } from '../../finance/FinanceProvider';
-import { BASE_CURRENCY, monthKeyOf, USD } from '../../lib/finance';
-import { dayLabel, toInputDate } from '../../lib/format';
-import { normalizeArabic } from '../../lib/parser';
-import { itemKey, summarizeItems } from '../../lib/items';
-import type { Transaction } from '../../types';
+import { cx } from '../../lib/cx';
+import { BASE_CURRENCY, type CurrencyBreakdown } from '../../lib/finance';
+import { itemKey, summarizeItems, type ItemSummary } from '../../lib/items';
+import {
+  FILTERS,
+  countByType,
+  currencyOptions,
+  filterTransactions,
+  groupByDay,
+  isFiltering,
+  type FilterKey,
+  type TransactionCriteria,
+} from '../../lib/transactionFilters';
 import { useSheets } from '../sheets/SheetsProvider';
 import { useOpenEntry } from '../sheets/useOpenEntry';
 import { TransactionRow } from './TransactionRow';
 
-type FilterKey = 'all' | 'expense' | 'income' | 'exchange' | 'savings' | 'debt';
-
-const FILTERS: ReadonlyArray<{ key: FilterKey; label: string }> = [
-  { key: 'all', label: 'الكل' },
-  { key: 'expense', label: 'مصروف' },
-  { key: 'income', label: 'دخل' },
-  { key: 'exchange', label: 'صرف' },
-  { key: 'savings', label: 'مدخرات' },
-  { key: 'debt', label: 'ديون' },
-];
-
-/** الديون تُعرض في تبويب الديون فقط، ولا تُحسب ضمن الدخل أو المصروف */
-function matchesFilter(tx: Transaction, filter: FilterKey): boolean {
-  if (filter === 'all') return true;
-  if (filter === 'debt') return tx.isDebt;
-  return tx.type === filter && !tx.isDebt;
-}
-
-function searchText(tx: Transaction): string {
-  return normalizeArabic(
-    [tx.note, tx.category, tx.item ?? '', tx.currency, tx.toCurrency ?? '', String(tx.amount), tx.isSalary ? 'راتب' : ''].join(' '),
-  ).toLowerCase();
-}
-
-/** عملية تنتمي إلى المخصص بمفتاحه: مصروف يحمل اسمه */
-function inItem(tx: Transaction, key: string): boolean {
-  return tx.type === 'expense' && !tx.isDebt && tx.item !== null && itemKey(tx.item) === key;
-}
-
-interface DayGroup {
-  key: string;
-  label: string;
-  items: Transaction[];
-}
+const countLabel = (count: number) => `${count} ${count === 1 ? 'عملية' : 'عمليات'}`;
 
 /**
- * قائمة عمليات الشهر المعروض. على الحاسوب: ملخص الشهر والبحث والتصفية في عمود ثابت،
- * والعمليات في العمود الأوسع. على الجوال: تتكدس بالترتيب نفسه.
+ * عمليات الشهر المعروض: ملخصه لكل عملة، ثم البحث والتصفية، ثم القائمة مجمّعة بالأيام.
+ * على الحاسوب يبقى الملخص والتصفية في عمود ثابت بجانب القائمة.
  */
 export function TransactionsPage() {
   const { transactions, month, view } = useFinance();
-  const openEntry = useOpenEntry();
   const { openTransaction } = useSheets();
-  const [filter, setFilter] = useState<FilterKey>('all');
+  const openEntry = useOpenEntry();
+  const [type, setType] = useState<FilterKey>('all');
   const [query, setQuery] = useState('');
-  /** مفتاح المخصص المختار، أو null لعرض كل العمليات */
-  const [itemFilter, setItemFilter] = useState<string | null>(null);
-  /** العملة المختارة للتصفية، أو null لعرض كل العملات */
-  const [currencyFilter, setCurrencyFilter] = useState<string | null>(null);
-  /** العملات الموجودة في السجل: الليرة أولاً ثم الدولار ثم غيرهما */
-  const currencyOptions = useMemo(
+  const [currency, setCurrency] = useState<string | null>(null);
+  const [pickedItem, setPickedItem] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+
+  const currencies = useMemo(() => currencyOptions(transactions), [transactions]);
+  /** المخصصات من كل الأشهر، والأحدث استخداماً أولاً */
+  const items = useMemo(
     () =>
-      [...new Set(transactions.map((t) => t.currency))].sort(
-        (a, b) => (a === BASE_CURRENCY ? 0 : a === USD ? 1 : 2) - (b === BASE_CURRENCY ? 0 : b === USD ? 1 : 2),
-      ),
-    [transactions],
+      summarizeItems(transactions, month, view.settings.fxRate).sort((a, b) => b.lastDate.getTime() - a.lastDate.getTime()),
+    [transactions, month, view.settings.fxRate],
   );
-  const fxRate = view.settings.fxRate;
+  // المخصص الذي حُذفت آخر عملياته لا يبقى تصفيةً خفية تُفرغ القائمة
+  const activeItem = items.find((item) => itemKey(item.name) === pickedItem);
+  const item = activeItem ? pickedItem : null;
 
-  /** المخصصات من كل الأشهر، لتُعرض شرائح وإجماليات */
-  const items = useMemo(() => summarizeItems(transactions, month, fxRate), [transactions, month, fxRate]);
-  const recentItems = useMemo(
-    () => [...items].sort((a, b) => b.lastDate.getTime() - a.lastDate.getTime()),
-    [items],
+  const criteria = useMemo<TransactionCriteria>(
+    () => ({ month, type, query, item, currency }),
+    [month, type, query, item, currency],
   );
-  const activeItem = itemFilter ? items.find((item) => itemKey(item.name) === itemFilter) : undefined;
+  const counts = useMemo(() => countByType(transactions, { month, item }), [transactions, month, item]);
+  const matches = useMemo(() => filterTransactions(transactions, criteria), [transactions, criteria]);
+  const groups = useMemo(() => groupByDay(matches, view.today), [matches, view.today]);
 
-  /**
-   * عدد عمليات كل تبويب، ليظهر على الشريحة. مع اختيار مخصص تُحسب على عملياته وحدها،
-   * لأن القائمة حينها تعرضها من كل الأشهر.
-   */
-  const counts = useMemo(() => {
-    const result: Record<FilterKey, number> = { all: 0, expense: 0, income: 0, exchange: 0, savings: 0, debt: 0 };
-    for (const tx of transactions) {
-      const inScope = itemFilter ? inItem(tx, itemFilter) : monthKeyOf(tx.date) === month;
-      if (!inScope) continue;
-      for (const item of FILTERS) if (matchesFilter(tx, item.key)) result[item.key] += 1;
-    }
-    return result;
-  }, [transactions, month, itemFilter]);
-
-  const groups = useMemo<DayGroup[]>(() => {
-    const needle = normalizeArabic(query.trim()).toLowerCase();
-    const map = new Map<string, DayGroup>();
-    for (const tx of transactions) {
-      // المخصص المختار يعرض عملياته من كل الأشهر، لأن الهدف متابعة تراكمه
-      const inScope = itemFilter ? inItem(tx, itemFilter) : monthKeyOf(tx.date) === month;
-      if (!inScope) continue;
-      if (!matchesFilter(tx, filter)) continue;
-      if (currencyFilter && tx.currency !== currencyFilter) continue;
-      if (needle && !searchText(tx).includes(needle)) continue;
-
-      const key = toInputDate(tx.date);
-      let group = map.get(key);
-      if (!group) {
-        group = { key, label: dayLabel(tx.date, view.today), items: [] };
-        map.set(key, group);
-      }
-      group.items.push(tx);
-    }
-    return [...map.values()];
-  }, [transactions, month, filter, query, itemFilter, currencyFilter, view.today]);
-
-  const count = groups.reduce((sum, g) => sum + g.items.length, 0);
-  const filtering = Boolean(query.trim()) || filter !== 'all' || currencyFilter !== null;
-
-  /** مجموع كل عملة على حدة لبند واحد: الدخل أو المصاريف أو المدخرات. العملات الصفرية لا تظهر */
-  const summaryRows = (key: 'income' | 'expense' | 'saved') =>
-    view.breakdown
-      .filter((group) => group[key] !== 0)
-      .map((group) => ({ currency: group.currency, value: group[key] }));
-
-  const toggleItem = (key: string) => setItemFilter((current) => (current === key ? null : key));
+  const filtering = isFiltering(criteria);
+  const picked = (currency ? 1 : 0) + (item ? 1 : 0);
 
   return (
-    <div className="grid gap-5">
-      <MonthBar />
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3.5 lg:grid-cols-12 lg:items-start lg:gap-5">
+      <div className="lg:col-span-12">
+        <MonthBar />
+      </div>
 
-      <div className="grid gap-5 lg:grid-cols-12 lg:items-start">
-        <aside className="grid gap-4 lg:sticky lg:top-6 lg:col-span-4">
-          <section aria-label="ملخص الشهر لكل عملة" className="grid gap-2">
-            <p className="text-xs font-medium text-subtle">ملخص الشهر، كل عملة على حدة</p>
-            <div className="grid grid-cols-3 gap-2">
-              <SummaryTile label="الدخل" rows={summaryRows('income')} tone="text-income" />
-              <SummaryTile label="المصاريف" rows={summaryRows('expense')} tone="text-expense" />
-              <SummaryTile label="المدخرات" rows={summaryRows('saved')} tone="text-savings" />
-            </div>
-          </section>
+      <aside className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3.5 lg:sticky lg:top-0 lg:col-span-5 xl:col-span-4">
+        <section className="card grid grid-cols-3 divide-x divide-line-soft px-1 py-3.5" aria-label="ملخص الشهر لكل عملة">
+          <SummaryCell label="الدخل" icon={ArrowDown} tone="text-income" tile="bg-income/15" groups={view.breakdown} pick={(group) => group.income} />
+          <SummaryCell label="المصاريف" icon={ArrowUp} tone="text-expense" tile="bg-expense/15" groups={view.breakdown} pick={(group) => group.expense} />
+          <SummaryCell label="المدخرات" icon={PiggyBank} tone="text-savings" tile="bg-savings/15" groups={view.breakdown} pick={(group) => group.saved} />
+        </section>
 
-          {recentItems.length > 0 ? (
-            <section aria-label="المخصصات" className="grid gap-2">
-              <p className="text-xs font-medium text-subtle">المخصصات</p>
-              <div role="group" aria-label="تصفية حسب المخصص" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-                {recentItems.map((item) => {
-                  const key = itemKey(item.name);
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      className="chip shrink-0"
-                      aria-pressed={itemFilter === key}
-                      onClick={() => toggleItem(key)}
-                    >
-                      {item.name}
-                      <span className="num ms-1.5 text-xs opacity-70">{item.count}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          ) : null}
-
-          {activeItem ? (
-            <section aria-label={`مخصص ${activeItem.name}`} className="glass grid gap-3 p-4">
-              <div className="flex items-center justify-between gap-2">
-                <p className="truncate font-bold">{activeItem.name}</p>
-                <div className="flex shrink-0 items-center gap-2">
-                  <Button size="sm" onClick={() => openTransaction(null, 'expense', activeItem.name)}>
-                    <Plus size={14} aria-hidden="true" />
-                    إضافة
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={() => setItemFilter(null)}>
-                    إلغاء
-                  </Button>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <div className="rounded-2xl bg-black/20 p-3">
-                  <p className="text-[0.7rem] font-medium text-subtle sm:text-xs">هذا الشهر</p>
-                  <p className="num mt-1 truncate text-sm font-bold text-expense">
-                    <Money value={activeItem.monthTotal} />
-                  </p>
-                  <p className="text-xs text-subtle">
-                    {activeItem.monthCount} {activeItem.monthCount === 1 ? 'عملية' : 'عمليات'}
-                  </p>
-                </div>
-                <div className="rounded-2xl bg-black/20 p-3">
-                  <p className="text-[0.7rem] font-medium text-subtle sm:text-xs">كل الأشهر</p>
-                  <p className="num mt-1 truncate text-sm font-bold text-expense">
-                    <Money value={activeItem.total} />
-                  </p>
-                  <p className="text-xs text-subtle">
-                    {activeItem.count} {activeItem.count === 1 ? 'عملية' : 'عمليات'}
-                  </p>
-                </div>
-              </div>
-            </section>
-          ) : null}
-
-          <div className="grid gap-3">
-            <label className="relative block">
-              <span className="sr-only">بحث في العمليات</span>
-              <Search size={16} className="pointer-events-none absolute inset-y-0 start-4 my-auto text-subtle" aria-hidden="true" />
-              <input
-                type="search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="ابحث بالغرض أو التصنيف أو العملة…"
-                className="field-input ps-11 pe-11"
-              />
-              {query ? (
-                <IconButton
-                  label="مسح البحث"
-                  onClick={() => setQuery('')}
-                  className="absolute inset-y-0 end-2 my-auto size-8"
-                >
-                  <X size={14} />
-                </IconButton>
-              ) : null}
-            </label>
-
-            {currencyOptions.length > 1 ? (
-              <div role="group" aria-label="تصفية حسب العملة" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-                <button type="button" className="chip shrink-0" aria-pressed={currencyFilter === null} onClick={() => setCurrencyFilter(null)}>
-                  كل العملات
-                </button>
-                {currencyOptions.map((currency) => (
-                  <button
-                    key={currency}
-                    type="button"
-                    className="chip shrink-0"
-                    aria-pressed={currencyFilter === currency}
-                    onClick={() => setCurrencyFilter(currencyFilter === currency ? null : currency)}
-                  >
-                    {currency}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-
-            {/* على الجوال تمرّر الشرائح أفقياً بدل أن تلتف على أكثر من سطر */}
-            <div role="group" aria-label="تصفية العمليات" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-              {FILTERS.map((item) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  className="chip shrink-0"
-                  aria-pressed={filter === item.key}
-                  onClick={() => setFilter(item.key)}
-                >
-                  {item.label}
-                  <span className="num ms-1.5 text-xs opacity-70">{counts[item.key]}</span>
-                </button>
-              ))}
-            </div>
+        <div className="flex gap-2.5">
+          <div className="relative min-w-0 flex-1">
+            <input
+              type="search"
+              aria-label="بحث في العمليات"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="ابحث بالغرض أو التصنيف أو العملة…"
+              className="field-input pe-11"
+            />
+            {query ? (
+              <button
+                type="button"
+                aria-label="مسح البحث"
+                title="مسح البحث"
+                onClick={() => setQuery('')}
+                className="absolute inset-y-0 end-1 my-auto grid size-10 place-items-center rounded-xl text-subtle hover:text-ink"
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            ) : (
+              <Search size={20} className="pointer-events-none absolute inset-y-0 end-3.5 my-auto text-subtle" aria-hidden="true" />
+            )}
           </div>
-        </aside>
 
-        <div className="grid min-w-0 gap-4 lg:col-span-8">
-          <p className="text-xs text-subtle" aria-live="polite">
-            {count} {count === 1 ? 'عملية' : 'عمليات'}{' '}
-            {activeItem ? `في مخصص «${activeItem.name}» عبر كل الأشهر` : filtering ? 'مطابقة' : 'في الشهر المعروض'}
-          </p>
+          {/* العملة والمخصص خلف زر واحد، وعدد المختار منهما على الزر */}
+          {currencies.length > 1 || items.length > 0 ? (
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              aria-label={picked > 0 ? `تصفية بالعملة أو المخصص، المختار ${picked}` : 'تصفية بالعملة أو المخصص'}
+              title="تصفية بالعملة أو المخصص"
+              onClick={() => setPicking(true)}
+              className={cx('square-btn relative size-12 border', picked > 0 ? 'border-brand-300/60 text-brand-200' : 'border-line')}
+            >
+              <ListFilter size={22} aria-hidden="true" />
+              {picked > 0 ? (
+                <span className="absolute -end-1.5 -top-1.5 grid size-5 place-items-center rounded-full bg-brand-300 text-xs font-bold leading-none text-brand-950">
+                  {picked}
+                </span>
+              ) : null}
+            </button>
+          ) : null}
+        </div>
 
-          {groups.length === 0 ? (
-            <Card>
-              {filtering ? (
-                <p className="py-10 text-center text-sm text-subtle">لا توجد نتائج مطابقة.</p>
-              ) : (
-                <div className="grid justify-items-center gap-3 py-10 text-center">
-                  <p className="text-sm text-subtle">لا توجد عمليات في هذا الشهر بعد.</p>
+        <Chips
+          label="تصفية حسب النوع"
+          options={FILTERS.map(({ key, label }) => ({ value: key, label, count: counts[key] }))}
+          value={type}
+          onChange={setType}
+          className="-mx-4 px-4 sm:-mx-6 sm:px-6 lg:mx-0 lg:px-0"
+        />
+
+        {picked > 0 ? (
+          <div className="flex flex-wrap gap-2">
+            {currency ? <ActiveFilter label={`العملة: ${currency}`} onRemove={() => setCurrency(null)} /> : null}
+            {activeItem ? <ActiveFilter label={`المخصص: ${activeItem.name}`} onRemove={() => setPickedItem(null)} /> : null}
+          </div>
+        ) : null}
+
+        {activeItem ? <ItemCard item={activeItem} onAdd={() => openTransaction(null, 'expense', activeItem.name)} /> : null}
+      </aside>
+
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3.5 lg:col-span-7 xl:col-span-8">
+        <p className="px-0.5 text-[0.82rem] text-muted" aria-live="polite">
+          {countLabel(matches.length)}{' '}
+          {activeItem ? `في مخصص «${activeItem.name}» عبر كل الأشهر` : filtering ? 'مطابقة' : 'في الشهر المعروض'}
+        </p>
+
+        {groups.length === 0 ? (
+          <Card>
+            {filtering ? (
+              <EmptyState message="لا توجد نتائج مطابقة." />
+            ) : (
+              <EmptyState
+                message="لا توجد عمليات في هذا الشهر بعد."
+                action={
                   <Button onClick={() => openTransaction()}>
-                    <Plus size={16} aria-hidden="true" />
+                    <Plus size={18} aria-hidden="true" />
                     أضف أول عملية
                   </Button>
-                </div>
-              )}
-            </Card>
-          ) : (
-            groups.map((group) => (
-              <section key={group.key} aria-label={group.label} className="grid gap-2">
-                <div className="flex items-baseline justify-between px-1">
-                  <h2 className="text-sm font-semibold text-ink-2">{group.label}</h2>
-                  <span className="text-xs text-subtle">
-                    {group.items.length} {group.items.length === 1 ? 'عملية' : 'عمليات'}
-                  </span>
-                </div>
-                <div className="glass p-2">
-                  {group.items.map((tx) => (
-                    <TransactionRow key={tx.id} tx={tx} onClick={() => openEntry(tx)} />
-                  ))}
-                </div>
-              </section>
-            ))
-          )}
-        </div>
+                }
+              />
+            )}
+          </Card>
+        ) : (
+          groups.map((group) => (
+            <section key={group.key} aria-label={group.label}>
+              <div className="flex items-baseline justify-between px-1 pb-1.5">
+                <h2 className="text-[0.875rem] font-semibold text-ink-2">{group.label}</h2>
+                <span className="text-xs text-subtle">{countLabel(group.items.length)}</span>
+              </div>
+              <div className="card p-1.5">
+                {group.items.map((tx) => (
+                  <TransactionRow key={tx.id} tx={tx} onClick={() => openEntry(tx)} />
+                ))}
+              </div>
+            </section>
+          ))
+        )}
+      </div>
+
+      {picking ? (
+        <FilterSheet
+          currencies={currencies}
+          items={items}
+          currency={currency}
+          item={item}
+          onCurrency={setCurrency}
+          onItem={setPickedItem}
+          onClose={() => setPicking(false)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/** خانة من ملخص الشهر: سطر لكل عملة بقيمتها الأصلية، أو صفر بالليرة إن لم توجد عمليات */
+function SummaryCell({
+  label,
+  icon: Icon,
+  tone,
+  tile,
+  groups,
+  pick,
+}: {
+  label: string;
+  icon: LucideIcon;
+  tone: string;
+  tile: string;
+  groups: readonly CurrencyBreakdown[];
+  pick: (group: CurrencyBreakdown) => number;
+}) {
+  const rows = groups.filter((group) => pick(group) !== 0).map((group) => ({ currency: group.currency, value: pick(group) }));
+  if (rows.length === 0) rows.push({ currency: BASE_CURRENCY, value: 0 });
+
+  return (
+    <div className="min-w-0 px-2.5">
+      <p className="flex items-center gap-1.5 text-[0.78rem] text-subtle">
+        <span className={cx('grid size-6 shrink-0 place-items-center rounded-lg', tile, tone)} aria-hidden="true">
+          <Icon size={15} />
+        </span>
+        <span className="truncate">{label}</span>
+      </p>
+      <div className={cx('mt-1.5 grid gap-0.5 font-bold', tone)}>
+        {rows.map((row) => (
+          <FitMoney key={row.currency} value={row.value} currency={row.currency} size="0.9rem" />
+        ))}
       </div>
     </div>
   );
 }
 
-/** خانة ملخص: سطر لكل عملة بقيمتها الأصلية، أو صفر بالليرة إن لم توجد عمليات */
-function SummaryTile({
-  label,
-  rows,
-  tone,
+function ActiveFilter({ label, onRemove }: { label: string; onRemove: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onRemove}
+      aria-label={`إزالة التصفية ${label}`}
+      className="press inline-flex min-h-9 max-w-full items-center gap-1.5 rounded-full border border-brand-300/45 bg-brand-300/14 px-3 text-[0.82rem] font-semibold text-brand-200"
+    >
+      <span className="truncate">{label}</span>
+      <X size={15} className="shrink-0" aria-hidden="true" />
+    </button>
+  );
+}
+
+/** المخصص المختار: ما صُرف عليه هذا الشهر وفي كل الأشهر، مع إضافة عملية جديدة عليه */
+function ItemCard({ item, onAdd }: { item: ItemSummary; onAdd: () => void }) {
+  return (
+    <section className="card p-3.5" aria-label={`مخصص ${item.name}`}>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="min-w-0 truncate font-bold">{item.name}</h2>
+        <Button size="sm" className="shrink-0" onClick={onAdd}>
+          <Plus size={16} aria-hidden="true" />
+          إضافة
+        </Button>
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        <StatBox label="هذا الشهر" value={item.monthTotal} currency={BASE_CURRENCY} tone="text-expense" note={countLabel(item.monthCount)} />
+        <StatBox label="كل الأشهر" value={item.total} currency={BASE_CURRENCY} tone="text-expense" note={countLabel(item.count)} />
+      </div>
+    </section>
+  );
+}
+
+/** تصفية بالعملة والمخصص. كل اختيار يُطبَّق فوراً على القائمة خلف النافذة */
+function FilterSheet({
+  currencies,
+  items,
+  currency,
+  item,
+  onCurrency,
+  onItem,
+  onClose,
 }: {
-  label: string;
-  rows: ReadonlyArray<{ currency: string; value: number }>;
-  tone: string;
+  currencies: readonly string[];
+  items: readonly ItemSummary[];
+  currency: string | null;
+  item: string | null;
+  onCurrency: (currency: string | null) => void;
+  onItem: (item: string | null) => void;
+  onClose: () => void;
 }) {
   return (
-    <div className="glass p-3">
-      <p className="text-[0.7rem] font-medium text-subtle sm:text-xs">{label}</p>
-      <div className="mt-1 grid gap-0.5">
-        {rows.length === 0 ? (
-          <p className={`truncate text-sm font-bold sm:text-base ${tone}`}>
-            <Money value={0} currency={BASE_CURRENCY} />
-          </p>
-        ) : (
-          rows.map((row) => (
-            <p key={row.currency} className={`truncate text-sm font-bold sm:text-base ${tone}`}>
-              <Money value={row.value} currency={row.currency} />
-            </p>
-          ))
-        )}
+    <Sheet
+      title="تصفية العمليات"
+      onClose={onClose}
+      action={
+        currency || item ? (
+          <button
+            type="button"
+            className="rounded-lg px-2 py-1.5 text-[0.88rem] font-bold text-brand-300 hover:text-brand-200"
+            onClick={() => {
+              onCurrency(null);
+              onItem(null);
+            }}
+          >
+            مسح الكل
+          </button>
+        ) : null
+      }
+      footer={
+        <Button block onClick={onClose}>
+          تم
+        </Button>
+      }
+    >
+      <div className="grid gap-5">
+        {currencies.length > 1 ? (
+          <section>
+            <h3 className="mb-2 text-[0.82rem] font-semibold text-ink-2">العملة</h3>
+            <Chips<string | null>
+              label="العملة"
+              wrap
+              options={[{ value: null, label: 'كل العملات' }, ...currencies.map((name) => ({ value: name, label: name }))]}
+              value={currency}
+              onChange={(next) => onCurrency(next === currency ? null : next)}
+            />
+          </section>
+        ) : null}
+        {items.length > 0 ? (
+          <section>
+            <h3 className="mb-2 text-[0.82rem] font-semibold text-ink-2">المخصص (غرض متكرر)</h3>
+            <Chips<string | null>
+              label="المخصص"
+              wrap
+              options={items.map(({ name, count }) => ({ value: itemKey(name), label: name, count }))}
+              value={item}
+              onChange={(next) => onItem(next === item ? null : next)}
+            />
+          </section>
+        ) : null}
       </div>
-    </div>
+    </Sheet>
   );
 }

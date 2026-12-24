@@ -1,26 +1,20 @@
-import { Link, useLocation } from 'react-router-dom';
-import { Settings, Wallet } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { fullDayLabel } from '../../lib/format';
+import { BrandMark } from '../ui';
+import { Avatar } from './Avatar';
 
-/** الشريط العلوي للجوال: اسم التطبيق وزر الإعدادات، ثابت أعلى الشاشة كما في التطبيقات الأصلية */
+/** الشريط العلوي للجوال: الشعار والاسم مع تاريخ اليوم، والصورة الرمزية التي تفتح «ملفي» */
 export function MobileHeader() {
-  const { pathname } = useLocation();
-  const onSettings = pathname.startsWith('/settings');
-
   return (
-    <header className="app-chrome shrink-0 border-b border-white/10 bg-brand-950/95 px-4 pt-[env(safe-area-inset-top)] backdrop-blur-xl lg:hidden">
-      <div className="flex h-14 items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span className="grid size-8 place-items-center rounded-xl bg-brand-300 text-brand-950" aria-hidden="true">
-            <Wallet size={16} />
-          </span>
-          <span className="truncate font-bold">مصاريفي</span>
-        </div>
-        {onSettings ? null : (
-          <Link to="/settings" className="icon-btn" aria-label="الإعدادات" title="الإعدادات">
-            <Settings size={18} />
-          </Link>
-        )}
+    <header className="app-chrome flex shrink-0 items-center gap-3 px-4 pb-2 pt-[calc(0.65rem+env(safe-area-inset-top))] sm:px-6 lg:hidden">
+      <BrandMark />
+      <div className="min-w-0 flex-1">
+        <p className="text-[1.3rem] font-bold leading-tight">مصاريفي</p>
+        <p className="truncate text-[0.78rem] text-muted">{fullDayLabel(new Date())}</p>
       </div>
+      <Link to="/profile" className="press rounded-full" aria-label="ملفي الشخصي" title="ملفي الشخصي">
+        <Avatar />
+      </Link>
     </header>
   );
 }
